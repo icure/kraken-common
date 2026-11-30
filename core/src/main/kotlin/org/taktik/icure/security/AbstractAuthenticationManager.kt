@@ -70,14 +70,11 @@ abstract class AbstractAuthenticationManager<
 	 * this operation.
 	 * @param encodedRefreshToken the JwtRefreshDetails to create a new authentication JWT.
 	 * @param bypassRefreshValidityCheck whether to bypass the validity check for the refresh token.
-	 * @param totpToken if the refresh details have authentication class `password` or `2fa` the
-	 * totp token can be used to make the newly generated token valid for elevated security operations.
 	 * @return the JwtDetails and duration in seconds.
 	 */
 	abstract suspend fun regenerateAuthJwt(
 		encodedRefreshToken: String,
 		bypassRefreshValidityCheck: Boolean = false,
-		totpToken: String? = null,
 	): Pair<JWT, Long?>
 
 	override fun authenticate(authentication: Authentication?): Mono<Authentication> = mono {

@@ -137,10 +137,9 @@ class LoginController(
 	@PostMapping("/refresh")
 	fun refresh(
 		@RequestHeader(name = "Refresh-Token") refreshToken: String,
-		@RequestParam(required = false) totp: String?,
 	): Mono<JwtResponse> = mono {
 		val token = refreshToken.replace("Bearer ", "")
-		val newJwtDetails = authenticationManager.regenerateAuthJwt(token, totpToken = totp)
+		val newJwtDetails = authenticationManager.regenerateAuthJwt(token)
 		JwtResponse(
 			successful = true,
 			token = jwtUtils.createAuthJWT(newJwtDetails.first, newJwtDetails.second),
