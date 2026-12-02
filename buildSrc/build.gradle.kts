@@ -4,7 +4,8 @@ plugins {
 
 repositories {
     mavenCentral()
-    maven { url = uri("https://maven.taktik.be/content/groups/public") }
+    maven { url = uri("https://europe-west1-maven.pkg.dev/taktik-icure/maven-icure") }
+    maven { url = uri("https://europe-west1-maven.pkg.dev/taktik-icure/maven-icure-public") }
     maven { url = uri("https://jitpack.io") }
 }
 
