@@ -3,7 +3,6 @@ plugins {
 
 	alias(coreLibs.plugins.kotlinAllOpen) apply (true)
 	alias(coreLibs.plugins.kotlinSpring) apply (true)
-	alias(coreLibs.plugins.mavenRepository)
 	alias(coreLibs.plugins.ksp)
 }
 
