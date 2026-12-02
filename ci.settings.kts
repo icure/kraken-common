@@ -18,7 +18,7 @@ plugins {
 }
 
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS) // Required otherwise plugin coreLibs.plugins.mavenRepository breaks the configuration of repositories
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS) // Kept so settings-level repositories take precedence over project-level ones
     repositories {
         mavenLocal()
         mavenCentral()

@@ -9,8 +9,6 @@ plugins {
     alias(coreLibs.plugins.springBootDependenciesManagement) apply (true)
     alias(coreLibs.plugins.kotlinAllOpen) apply (true)
     alias(coreLibs.plugins.kotlinSpring) apply (true)
-    alias(coreLibs.plugins.mavenRepository)
-    alias(coreLibs.plugins.helmRepository) apply (true)
     alias(coreLibs.plugins.licenceReport) apply (true)
     alias(coreLibs.plugins.ksp) apply (true)
     `maven-publish`
