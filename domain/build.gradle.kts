@@ -3,15 +3,8 @@ plugins {
 
 	alias(coreLibs.plugins.kotlinAllOpen) apply (true)
 	alias(coreLibs.plugins.kotlinSpring) apply (true)
-	alias(coreLibs.plugins.mavenRepository)
-	alias(coreLibs.plugins.gitVersion)
 	alias(coreLibs.plugins.ksp)
 }
-
-val gitVersion: String? by project
-
-group = "org.taktik.icure"
-version = gitVersion ?: "0.0.1-SNAPSHOT"
 
 tasks.withType<Test> {
 	useJUnitPlatform()
