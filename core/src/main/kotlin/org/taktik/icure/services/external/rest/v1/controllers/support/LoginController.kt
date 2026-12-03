@@ -37,6 +37,7 @@ import org.taktik.icure.entities.security.jwt.JwtResponse
 import org.taktik.icure.exceptions.Invalid2FAException
 import org.taktik.icure.exceptions.Missing2FAException
 import org.taktik.icure.exceptions.PasswordTooShortException
+import org.taktik.icure.exceptions.LoginLockedException
 import org.taktik.icure.exceptions.TooManyRequestsException
 import org.taktik.icure.security.AbstractAuthenticationManager
 import org.taktik.icure.security.SecurityToken
@@ -129,7 +130,7 @@ class LoginController(
 						is Missing2FAException -> HttpStatus.EXPECTATION_FAILED
 						is Invalid2FAException -> HttpStatus.NOT_ACCEPTABLE
 						is BadCredentialsException -> HttpStatus.UNAUTHORIZED
-						is TooManyRequestsException -> HttpStatus.TOO_MANY_REQUESTS
+						is TooManyRequestsException, is LoginLockedException -> HttpStatus.TOO_MANY_REQUESTS
 						else -> HttpStatus.UNAUTHORIZED
 					},
 				).body(AuthenticationResponse(successful = false))
