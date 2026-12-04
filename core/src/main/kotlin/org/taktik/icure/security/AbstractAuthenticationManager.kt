@@ -240,16 +240,13 @@ abstract class AbstractAuthenticationManager<
 	private fun doesUserContainsToken(
 		u: BaseUser,
 		appToken: String,
-	) = if (u.applicationTokens?.containsValue(appToken) == true) {
-		ContainsTokenResult(containsToken = true, isShortLivedToken = false)
-	} else {
+	) =
 		u.authenticationTokens.values
 			.asSequence()
 			.filter { authToken -> !authToken.isExpired() && authToken.deletionDate == null }
 			.firstOrNull { authToken -> passwordEncoder.matches(appToken, authToken.token) }
 			?.let { authToken -> ContainsTokenResult(true, authToken.isShortLived) }
 			?: ContainsTokenResult(containsToken = false, isShortLivedToken = false)
-	}
 
 	// returns null if the password does not end with |potentialToken
 	private fun splitInlineVerificationCode(password: String) = password

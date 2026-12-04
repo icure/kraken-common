@@ -194,8 +194,8 @@ data class User(
 	) : Serializable
 
 	/**
-	 * Hashes all the secrets (password, applicationTokens, authenticationTokens) of the [User], according to the
-	 * strategy passed as parameter.
+	 * Hashes all the secrets (password, authenticationTokens) of the [User], according to the strategy passed as
+	 * parameter. Application tokens are not accepted for login anymore: any provided are discarded.
 	 *
 	 * @param encodeAndValidatePassword a function that receives to parameters a String and a [SecretType]. If the secret
 	 * is not already hashed, the function will verify its validity according to the [SecretType] and, if it is valid,
@@ -206,12 +206,7 @@ data class User(
 		val encodedPassword = passwordHash?.let { password ->
 			encodeAndValidatePassword(password, SecretType.PASSWORD)
 		}
-		val convertedApplicationTokens = applicationTokens?.mapValues { (_, rawToken) ->
-			AuthenticationToken(rawToken, validity = AuthenticationToken.LONG_LIVING_TOKEN_VALIDITY)
-		} ?: emptyMap()
-		val encodedTokens = ( // Converted application tokens also need hashing. If any converted application tokens have the same key as
-			convertedApplicationTokens + authenticationTokens
-			).mapValues { (_, authToken) ->
+		val encodedTokens = authenticationTokens.mapValues { (_, authToken) ->
 			authToken.copy(
 				token = encodeAndValidatePassword(authToken.token, if (authToken.isShortLived) SecretType.SHORT_TOKEN else SecretType.LONG_TOKEN),
 			)
