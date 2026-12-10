@@ -1404,7 +1404,7 @@ class ContactDAOImpl(
 		descending: Boolean,
 		filterVersion: VersionFiltering,
 	): Flow<String> = when (filterVersion) {
-		VersionFiltering.ANY -> tagDateRows(
+		VersionFiltering.ANY -> listAnyServiceIdsByDataOwnerTagDate(
 			datastoreInformation = datastoreInformation,
 			searchKeys = searchKeys,
 			tagType = tagType,
@@ -1412,7 +1412,7 @@ class ContactDAOImpl(
 			startValueDate = startValueDate,
 			endValueDate = endValueDate,
 			descending = descending,
-		).map { it.serviceId }.distinct()
+		)
 		VersionFiltering.LATEST -> listLatestServiceIdsByDataOwnerTagDate(
 			datastoreInformation = datastoreInformation,
 			searchKeys = searchKeys,
@@ -1425,8 +1425,34 @@ class ContactDAOImpl(
 	}
 
 	/**
-	 * [VersionFiltering.LATEST] branch of [listServiceIdsByDataOwnerTagDate], processing the rows in chunks of [chunkSize].
-	 * Public only so that tests can force a small [chunkSize]: not part of [ContactDAO].
+	 * [VersionFiltering.ANY] branch of [listServiceIdsByDataOwnerTagDate], running at most [maxConcurrency] view queries
+	 * at a time. Public only so that tests can force a small [maxConcurrency]: not part of [ContactDAO].
+	 */
+	@VisibleForTesting
+	fun listAnyServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		maxConcurrency: Int = daoConfig.viewQueryMaxConcurrency,
+	): Flow<String> = tagDateRows(
+		datastoreInformation = datastoreInformation,
+		searchKeys = searchKeys,
+		tagType = tagType,
+		tagCode = tagCode,
+		startValueDate = startValueDate,
+		endValueDate = endValueDate,
+		descending = descending,
+		maxConcurrency = maxConcurrency,
+	).map { it.serviceId }.distinct()
+
+	/**
+	 * [VersionFiltering.LATEST] branch of [listServiceIdsByDataOwnerTagDate], processing the rows in chunks of [chunkSize]
+	 * and running at most [maxConcurrency] view queries at a time.
+	 * Public only so that tests can force a small [chunkSize] or [maxConcurrency]: not part of [ContactDAO].
 	 */
 	@VisibleForTesting
 	fun listLatestServiceIdsByDataOwnerTagDate(
@@ -1438,6 +1464,7 @@ class ContactDAOImpl(
 		endValueDate: Long?,
 		descending: Boolean,
 		chunkSize: Int = daoConfig.viewQueryChunkSize,
+		maxConcurrency: Int = daoConfig.viewQueryMaxConcurrency,
 	): Flow<String> = flow {
 		emitAll(
 			filterLatestServicesInOrder(
@@ -1451,6 +1478,7 @@ class ContactDAOImpl(
 					startValueDate = startValueDate,
 					endValueDate = endValueDate,
 					descending = descending,
+					maxConcurrency = maxConcurrency,
 				),
 				chunkSize = chunkSize,
 			),
@@ -1461,6 +1489,10 @@ class ContactDAOImpl(
 	 * Emits a (contact id, service id) pair for every row of the service by tag and value date views matching the
 	 * [searchKeys], [tagType], [tagCode] and the value date bounds, in index order (by normalised value date, ascending
 	 * unless [descending]). A day-precision [endValueDate] (less than 99999999) is extended to the last second of that day.
+	 *
+	 * Every search key needs one query per view. As long as there are at most [maxConcurrency] queries, they run together
+	 * and their rows are merged while streaming. With more queries, at most [maxConcurrency] of them run at a time: their
+	 * rows are all loaded in memory, then merged, so the first row is emitted only once every query has completed.
 	 */
 	@Views(
 		View(name = "service_by_hcparty_tag", map = "classpath:js/contact/Service_by_hcparty_tag.js"),
@@ -1474,7 +1506,9 @@ class ContactDAOImpl(
 		startValueDate: Long?,
 		endValueDate: Long?,
 		descending: Boolean,
+		maxConcurrency: Int = daoConfig.viewQueryMaxConcurrency,
 	): Flow<ContactIdMandatoryServiceId> = flow {
+		require(maxConcurrency > 0) { "maxConcurrency must be positive" }
 		if (searchKeys.isEmpty()) return@flow
 		// Bounds normalised as the view query sees them. CouchDB rejects a reversed key range, which can match nothing anyway.
 		val normalisedStart = startValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startValueDate
@@ -1497,9 +1531,39 @@ class ContactDAOImpl(
 			descending = descending,
 		)
 
+		val queries = searchKeys.map { queriesFor(it) }.reduce(NoDocViewQueries::plus)
+		if (queries.size > maxConcurrency) {
+			// Too many queries to keep them all open for a streaming merge: runs them a few at a time, then merges in memory.
+			data class Row(val date: Long?, val contactId: String, val serviceId: String)
+			val rowsOfQueries = coroutineScope {
+				val semaphore = Semaphore(maxConcurrency)
+				queries.map { query ->
+					async {
+						// The permit is held until the response of the query has been read completely
+						semaphore.withPermit {
+							client.queryView<ComplexKey, String>(query).mapNotNull { row ->
+								row.value?.let { Row((row.key?.components?.get(3) as? Number)?.toLong(), row.id, it) }
+							}.toList()
+						}
+					}
+				}.awaitAll()
+			}
+			// Same order as the streaming merge: by date in the requested direction (a missing date being the lowest),
+			// then by contact id. The same row comes once per view and search key giving access to its contact.
+			val sortedRows = rowsOfQueries.flatten().sortedWith(
+				buildComparator<Row>(descending, { it.date }).thenBy { it.contactId }.thenBy { it.serviceId },
+			)
+			var previous: Row? = null
+			sortedRows.forEach { row ->
+				if (row != previous) emit(ContactIdMandatoryServiceId(row.contactId, row.serviceId))
+				previous = row
+			}
+			return@flow
+		}
+
 		val rows = if (searchKeys.size == 1) {
 			client.interleave<ComplexKey, String>(
-				queriesFor(searchKeys.single()),
+				queries,
 				buildComparator(
 					descending,
 					{ it.components[0] as? String },
@@ -1512,9 +1576,8 @@ class ContactDAOImpl(
 		} else {
 			// Each key's rows share the owner key, type and code, so they are sorted by date alone. Comparing on the date only
 			// merges the keys into one date-sorted flow (comparing on the owner key first would group the rows by key instead).
-			// The cost grows with the number of search keys: every key times every view query runs concurrently.
 			client.interleave<ComplexKey, String>(
-				searchKeys.map { queriesFor(it) }.reduce(NoDocViewQueries::plus),
+				queries,
 				buildComparator(descending, { (it.components[3] as? Number)?.toLong() }),
 				DeduplicationMode.ID_AND_VALUE,
 			)
