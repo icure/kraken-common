@@ -9,6 +9,7 @@ import org.taktik.icure.entities.base.HasEncryptionMetadata
 import org.taktik.icure.entities.embed.Service
 import org.taktik.icure.entities.embed.withEncryptionMetadata
 import org.taktik.icure.utils.FuzzyDates
+import org.taktik.icure.utils.ServiceValueDateMonths
 
 data class ServiceByHcPartyMonthTagPrefixFilter(
 	override val desc: String? = null,
@@ -22,6 +23,11 @@ data class ServiceByHcPartyMonthTagPrefixFilter(
 ) : AbstractFilter<Service>,
 	ServiceByHcPartyMonthTagPrefixFilter
 {
+
+	init {
+		// Refuses invalid bounds at creation: see ServiceValueDateMonths
+		ServiceValueDateMonths.requireFuzzyDateTimes(startValueDate, endValueDate)
+	}
 
 	override val isHeavyFilter: Boolean
 		get() = false

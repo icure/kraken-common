@@ -13,8 +13,7 @@ import org.taktik.icure.asynclogic.impl.filter.Filters
 import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.domain.filter.service.ServiceByHcPartyCodesFilter
 import org.taktik.icure.entities.embed.Service
-import org.taktik.icure.utils.FuzzyDates
-import org.taktik.icure.utils.FuzzyDates.maxPossibleFuzzyNowInAllTimeZones
+import org.taktik.icure.utils.ServiceValueDateMonths
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -25,10 +24,6 @@ class ServiceByHcPartyCodesFilter(
 	private val contactDAO: ContactDAO,
 	private val sessionLogic: SessionInformationProvider,
 ) : Filter<String, Service, ServiceByHcPartyCodesFilter> {
-	companion object {
-		private const val MAX_MONTHS = 24
-	}
-
 	override val entity get() = contactDAO.entityClass
 
 	override fun resolve(
@@ -40,9 +35,7 @@ class ServiceByHcPartyCodesFilter(
 		val endValueDate = filter.endValueDate
 		val searchKeys = sessionLogic.getAllSearchKeysIfCurrentDataOwner(filter.healthcarePartyId)
 
-		val monthRange = if (startValueDate != null) {
-			FuzzyDates.getMonthRange(startValueDate, endValueDate ?: maxPossibleFuzzyNowInAllTimeZones(), MAX_MONTHS)
-		} else null
+		val monthRange = ServiceValueDateMonths.monthRange(startValueDate, endValueDate)
 
 		if (monthRange != null) {
 			val emitted = mutableSetOf<String>()
