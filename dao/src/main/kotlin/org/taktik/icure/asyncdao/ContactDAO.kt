@@ -510,6 +510,8 @@ interface ContactDAO : ConflictDAO<Contact> {
 	 * whole day: the start bound is the beginning of the day and the end bound is its last second.
 	 *
 	 * With [VersionFiltering.ANY], a service appears once, at its first matching row in the requested direction.
+	 * With [VersionFiltering.LATEST], a service appears at the row of its latest version, and services whose latest version
+	 * doesn't match are dropped.
 	 *
 	 * @param datastoreInformation an instance of [IDatastoreInformation] to identify group and CouchDB instance.
 	 * @param searchKeys the data owner id and its access control keys hashes.

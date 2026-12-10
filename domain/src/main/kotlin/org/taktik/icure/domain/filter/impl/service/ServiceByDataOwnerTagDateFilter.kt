@@ -25,7 +25,9 @@ data class ServiceByDataOwnerTagDateFilter(
 	override val canBeUsedInWebsocket = false
 	override val requiresSecurityPrecondition: Boolean = false
 	override val isHeavyFilter: Boolean
-		get() = false
+		get() =
+			startValueDate == null ||
+			endValueDate == null
 	override fun requestedDataOwnerIds(): Set<String> = setOf(dataOwnerId)
 
 	// Cannot verify in memory whether the item is the latest version of the service: checks only the other criteria.

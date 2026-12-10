@@ -1476,6 +1476,10 @@ class ContactDAOImpl(
 		descending: Boolean,
 	): Flow<ContactIdMandatoryServiceId> = flow {
 		if (searchKeys.isEmpty()) return@flow
+		// Bounds normalised as the view query sees them. CouchDB rejects a reversed key range, which can match nothing anyway.
+		val normalisedStart = startValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startValueDate
+		val normalisedEnd = endValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 + 235959 } ?: endValueDate
+		if (normalisedStart != null && normalisedEnd != null && normalisedStart > normalisedEnd) return@flow
 		val client = couchDbDispatcher.getClient(datastoreInformation)
 
 		suspend fun queriesFor(searchKey: String) = createByHcPartyTagDateQueries(
@@ -1489,7 +1493,7 @@ class ContactDAOImpl(
 			type = tagType,
 			code = tagCode,
 			startDate = startValueDate,
-			endDate = endValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 + 235959 } ?: endValueDate,
+			endDate = normalisedEnd,
 			descending = descending,
 		)
 
@@ -1508,6 +1512,7 @@ class ContactDAOImpl(
 		} else {
 			// Each key's rows share the owner key, type and code, so they are sorted by date alone. Comparing on the date only
 			// merges the keys into one date-sorted flow (comparing on the owner key first would group the rows by key instead).
+			// The cost grows with the number of search keys: every key times every view query runs concurrently.
 			client.interleave<ComplexKey, String>(
 				searchKeys.map { queriesFor(it) }.reduce(NoDocViewQueries::plus),
 				buildComparator(descending, { (it.components[3] as? Number)?.toLong() }),

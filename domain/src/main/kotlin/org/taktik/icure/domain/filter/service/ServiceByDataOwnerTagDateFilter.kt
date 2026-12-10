@@ -18,6 +18,9 @@ import org.taktik.icure.entities.embed.Service
  * [filterVersion] controls how versions of a service (the same service id in multiple contacts) are handled:
  * - [VersionFiltering.ANY] (default when null): a service appears once, at its first matching row in the requested direction.
  * - [VersionFiltering.LATEST]: only services whose latest version matches are returned, at the position of their latest version.
+ *
+ * The date order is kept by the match endpoint (matchServicesBy), but not by paginated filtering (filterServicesBy, which
+ * sorts the ids), nor inside Union or Intersection filters.
  */
 interface ServiceByDataOwnerTagDateFilter : Filter<String, Service> {
 	val dataOwnerId: String
