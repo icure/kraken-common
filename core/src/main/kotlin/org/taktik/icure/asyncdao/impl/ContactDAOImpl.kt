@@ -1393,6 +1393,82 @@ class ContactDAOImpl(
 		)
 	}
 
+	override fun listServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		filterVersion: VersionFiltering,
+	): Flow<String> = when (filterVersion) {
+		VersionFiltering.ANY -> tagDateRows(
+			datastoreInformation = datastoreInformation,
+			searchKeys = searchKeys,
+			tagType = tagType,
+			tagCode = tagCode,
+			startValueDate = startValueDate,
+			endValueDate = endValueDate,
+			descending = descending,
+		).map { it.serviceId }.distinct()
+		VersionFiltering.LATEST -> throw UnsupportedOperationException("LATEST is not implemented yet")
+	}
+
+	/**
+	 * Emits a (contact id, service id) pair for every row of the service by tag and value date views matching the
+	 * [searchKeys], [tagType], [tagCode] and the value date bounds, in index order (by normalised value date, ascending
+	 * unless [descending]). A day-precision [endValueDate] (less than 99999999) is extended to the last second of that day.
+	 */
+	@Views(
+		View(name = "service_by_hcparty_tag", map = "classpath:js/contact/Service_by_hcparty_tag.js"),
+		View(name = "service_by_data_owner_tag", map = "classpath:js/contact/Service_by_data_owner_tag.js", secondaryPartition = DATA_OWNER_PARTITION),
+	)
+	private fun tagDateRows(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+	): Flow<ContactIdMandatoryServiceId> = flow {
+		if (searchKeys.size > 1) throw UnsupportedOperationException("Multiple search keys are not supported yet")
+		val searchKey = searchKeys.firstOrNull() ?: return@flow
+		val client = couchDbDispatcher.getClient(datastoreInformation)
+
+		val viewQueries = createByHcPartyTagDateQueries(
+			datastoreInformation = datastoreInformation,
+			legacyViews = listOf(
+				"service_by_hcparty_tag".main(),
+				"service_by_data_owner_tag" to DATA_OWNER_PARTITION,
+			),
+			configurationView = "service_by_all_delegates_tag",
+			hcPartyId = searchKey,
+			type = tagType,
+			code = tagCode,
+			startDate = startValueDate,
+			endDate = endValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 + 235959 } ?: endValueDate,
+			descending = descending,
+		)
+
+		emitAll(
+			client.interleave<ComplexKey, String>(
+				viewQueries,
+				buildComparator(
+					descending,
+					{ it.components[0] as? String },
+					{ it.components[1] as? String },
+					{ it.components[2] as? String },
+					{ (it.components[3] as? Number)?.toLong() },
+				),
+				DeduplicationMode.ID_AND_VALUE,
+			).filterIsInstance<ViewRowNoDoc<ComplexKey, String>>().mapNotNull { row ->
+				row.value?.let { ContactIdMandatoryServiceId(row.id, it) }
+			},
+		)
+	}
+
 	override fun listServiceIdsByDataOwnerTagCodes(
 		datastoreInformation: IDatastoreInformation,
 		searchKeys: Set<String>,
