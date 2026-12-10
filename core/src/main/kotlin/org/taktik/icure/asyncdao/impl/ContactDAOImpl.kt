@@ -1886,8 +1886,8 @@ class ContactDAOImpl(
 						.reduce(true)
 						.group(true)
 						.keys(chunk)
-					client.queryView<String, ComplexKey>(query).map {
-						it.key!! to (it.value!!.components[2] as String)
+					client.queryView<String, LatestServiceVersionValue>(query).map {
+						it.key!! to it.value!!.contactId
 					}.toList()
 				}
 			}
