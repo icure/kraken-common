@@ -1475,11 +1475,10 @@ class ContactDAOImpl(
 		endValueDate: Long?,
 		descending: Boolean,
 	): Flow<ContactIdMandatoryServiceId> = flow {
-		if (searchKeys.size > 1) throw UnsupportedOperationException("Multiple search keys are not supported yet")
-		val searchKey = searchKeys.firstOrNull() ?: return@flow
+		if (searchKeys.isEmpty()) return@flow
 		val client = couchDbDispatcher.getClient(datastoreInformation)
 
-		val viewQueries = createByHcPartyTagDateQueries(
+		suspend fun queriesFor(searchKey: String) = createByHcPartyTagDateQueries(
 			datastoreInformation = datastoreInformation,
 			legacyViews = listOf(
 				"service_by_hcparty_tag".main(),
@@ -1494,9 +1493,9 @@ class ContactDAOImpl(
 			descending = descending,
 		)
 
-		emitAll(
+		val rows = if (searchKeys.size == 1) {
 			client.interleave<ComplexKey, String>(
-				viewQueries,
+				queriesFor(searchKeys.single()),
 				buildComparator(
 					descending,
 					{ it.components[0] as? String },
@@ -1505,7 +1504,19 @@ class ContactDAOImpl(
 					{ (it.components[3] as? Number)?.toLong() },
 				),
 				DeduplicationMode.ID_AND_VALUE,
-			).filterIsInstance<ViewRowNoDoc<ComplexKey, String>>().mapNotNull { row ->
+			)
+		} else {
+			// Each key's rows share the owner key, type and code, so they are sorted by date alone. Comparing on the date only
+			// merges the keys into one date-sorted flow (comparing on the owner key first would group the rows by key instead).
+			client.interleave<ComplexKey, String>(
+				searchKeys.map { queriesFor(it) }.reduce(NoDocViewQueries::plus),
+				buildComparator(descending, { (it.components[3] as? Number)?.toLong() }),
+				DeduplicationMode.ID_AND_VALUE,
+			)
+		}
+
+		emitAll(
+			rows.filterIsInstance<ViewRowNoDoc<ComplexKey, String>>().mapNotNull { row ->
 				row.value?.let { ContactIdMandatoryServiceId(row.id, it) }
 			},
 		)
