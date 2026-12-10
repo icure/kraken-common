@@ -23,8 +23,9 @@ import org.taktik.icure.services.external.rest.v2.dto.filter.VersionFilteringDto
  * With [filterVersion] = [VersionFilteringDto.ANY] (default) a service appears once, at its first matching version in the
  * requested direction; with [VersionFilteringDto.LATEST] only services whose latest version matches are returned, at the
  * position of their latest version.
- * The date order is kept by the match endpoint (matchServicesBy), but not by paginated filtering (filterServicesBy, which
- * sorts the ids), nor inside Union or Intersection filters.
+ * The date order is kept by the match endpoint (matchServicesBy) and by paginated filtering (filterServicesBy), whose
+ * pages follow that order. An Intersection filter keeps the order of its first filter. A Union filter returns the
+ * results of its filters one after the other, so its result is not sorted by date as a whole.
  */
 @JsonPolymorphismRoot(AbstractFilterDto::class)
 @JsonDeserialize(using = JsonDeserializer.None::class)
