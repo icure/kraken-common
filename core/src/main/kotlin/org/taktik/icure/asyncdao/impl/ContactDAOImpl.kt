@@ -513,18 +513,44 @@ class ContactDAOImpl(
 		startDate: Long? = null,
 		endDate: Long? = null,
 		descending: Boolean = false,
+	): NoDocViewQueries = createByHcPartyTagNormalisedDateQueries(
+		datastoreInformation = datastoreInformation,
+		legacyViews = legacyViews,
+		configurationView = configurationView,
+		hcPartyId = hcPartyId,
+		type = type,
+		code = code,
+		normalisedStartDate = startDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startDate,
+		normalisedEndDate = endDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: endDate,
+		descending = descending,
+	)
+
+	/**
+	 * Same as [createByHcPartyTagDateQueries], but the date bounds are used as they are: they must already be in the
+	 * form the views index dates with (`d < 99999999 ? d * 1000000 : d`).
+	 */
+	private suspend fun createByHcPartyTagNormalisedDateQueries(
+		datastoreInformation: IDatastoreInformation,
+		legacyViews: List<Pair<String, String?>>,
+		configurationView: String,
+		hcPartyId: String,
+		type: String?,
+		code: String?,
+		normalisedStartDate: Long?,
+		normalisedEndDate: Long?,
+		descending: Boolean,
 	): NoDocViewQueries {
 		val from = ComplexKey.of(
 			hcPartyId,
 			type,
 			code,
-			startDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startDate,
+			normalisedStartDate,
 		)
 		val to = ComplexKey.of(
 			hcPartyId,
 			type ?: ComplexKey.emptyObject(),
 			code ?: ComplexKey.emptyObject(),
-			endDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: endDate ?: ComplexKey.emptyObject(),
+			normalisedEndDate ?: ComplexKey.emptyObject(),
 		)
 
 		return createQueries(
@@ -1510,13 +1536,14 @@ class ContactDAOImpl(
 	): Flow<ContactIdMandatoryServiceId> = flow {
 		require(maxConcurrency > 0) { "maxConcurrency must be positive" }
 		if (searchKeys.isEmpty()) return@flow
-		// Bounds normalised as the view query sees them. CouchDB rejects a reversed key range, which can match nothing anyway.
+		// Bounds normalised once, here, as the views index dates: the queries use them as they are.
+		// CouchDB rejects a reversed key range, which can match nothing anyway.
 		val normalisedStart = startValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startValueDate
 		val normalisedEnd = endValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 + 235959 } ?: endValueDate
 		if (normalisedStart != null && normalisedEnd != null && normalisedStart > normalisedEnd) return@flow
 		val client = couchDbDispatcher.getClient(datastoreInformation)
 
-		suspend fun queriesFor(searchKey: String) = createByHcPartyTagDateQueries(
+		suspend fun queriesFor(searchKey: String) = createByHcPartyTagNormalisedDateQueries(
 			datastoreInformation = datastoreInformation,
 			legacyViews = listOf(
 				"service_by_hcparty_tag".main(),
@@ -1526,8 +1553,8 @@ class ContactDAOImpl(
 			hcPartyId = searchKey,
 			type = tagType,
 			code = tagCode,
-			startDate = startValueDate,
-			endDate = normalisedEnd,
+			normalisedStartDate = normalisedStart,
+			normalisedEndDate = normalisedEnd,
 			descending = descending,
 		)
 
