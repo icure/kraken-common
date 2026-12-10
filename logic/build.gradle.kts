@@ -2,7 +2,6 @@ plugins {
     id("com.icure.kotlin-library-conventions")
 
     alias(coreLibs.plugins.kotlinAllOpen) apply (true)
-    alias(coreLibs.plugins.mavenRepository)
 }
 
 

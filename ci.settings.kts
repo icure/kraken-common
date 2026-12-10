@@ -5,7 +5,8 @@ pluginManagement {
         mavenLocal()
         gradlePluginPortal()
         mavenCentral()
-        maven { url = uri("https://maven.taktik.be/content/groups/public") }
+        maven { url = uri("https://europe-west1-maven.pkg.dev/taktik-icure/maven-icure") }
+        maven { url = uri("https://europe-west1-maven.pkg.dev/taktik-icure/maven-icure-public") }
         maven { url = uri("https://plugins.gradle.org/m2/") }
         maven { url = uri("https://repo.spring.io/plugins-release") }
         maven { url = uri("https://jitpack.io") }
@@ -17,11 +18,12 @@ plugins {
 }
 
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS) // Required otherwise plugin coreLibs.plugins.mavenRepository breaks the configuration of repositories
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS) // Kept so settings-level repositories take precedence over project-level ones
     repositories {
         mavenLocal()
         mavenCentral()
-        maven { url = uri("https://maven.taktik.be/content/groups/public") }
+        maven { url = uri("https://europe-west1-maven.pkg.dev/taktik-icure/maven-icure") }
+        maven { url = uri("https://europe-west1-maven.pkg.dev/taktik-icure/maven-icure-public") }
         maven { url = uri("https://jitpack.io") }
         maven { url = uri("https://repo.spring.io/plugins-release") }
     }

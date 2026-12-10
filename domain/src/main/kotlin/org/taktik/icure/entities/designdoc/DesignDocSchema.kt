@@ -48,7 +48,9 @@ data class DesignDocSchema(
 		fun jsonConstructor(
 			@JsonProperty("_id") id: String,
 			@JsonProperty("_rev") rev: String?,
-			viewsByEntity: Map<String, Map<String, Int>>,
+			// An empty map is not stored: a schema without views has no viewsByEntity
+			viewsByEntity: Map<String, Map<String, Int>>? = null,
+			committed: Boolean? = null,
 			viewsNotByDataOwner: Map<String, Set<String>>? = null,
 			cockpitFormChoices: Map<String, Map<String, List<String>>>? = null,
 			deletionDate: Long? = null,
@@ -67,7 +69,8 @@ data class DesignDocSchema(
 				rev = rev,
 				applicationGroupId = groupApplicationId,
 				version = version,
-				viewsByEntity = viewsByEntity,
+				committed = committed ?: false,
+				viewsByEntity = viewsByEntity.orEmpty(),
 				customViewsVersion = customViewsVersion,
 				viewsNotByDataOwner = viewsNotByDataOwner.orEmpty(),
 				cockpitFormChoices = cockpitFormChoices.orEmpty(),
