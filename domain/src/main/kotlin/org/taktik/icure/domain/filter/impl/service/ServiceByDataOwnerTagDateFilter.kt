@@ -31,11 +31,13 @@ data class ServiceByDataOwnerTagDateFilter(
 	override fun requestedDataOwnerIds(): Set<String> = setOf(dataOwnerId)
 
 	// Cannot verify in memory whether the item is the latest version of the service: checks only the other criteria.
-	override fun matches(item: Service, searchKeyMatcher: (String, HasEncryptionMetadata) -> Boolean): Boolean = (
-		item.endOfLife == null &&
+	// A service without value date and opening date sorts before any date: it is excluded by a start bound, not by an end bound.
+	override fun matches(item: Service, searchKeyMatcher: (String, HasEncryptionMetadata) -> Boolean): Boolean {
+		val date = item.valueDate ?: item.openingDate
+		return item.endOfLife == null &&
 			(item.withEncryptionMetadata()?.let { searchKeyMatcher(dataOwnerId, it) } == true) &&
 			(item.tags.any { it.type == tagType && it.code == tagCode }) &&
-			(startValueDate == null || (item.valueDate ?: item.openingDate)?.let { FuzzyDates.isFuzzyDateAfterOrEqual(it, startValueDate) } == true) &&
-			(endValueDate == null || (item.valueDate ?: item.openingDate)?.let { FuzzyDates.isFuzzyDateBeforeOrEqual(it, endValueDate) } == true)
-		)
+			(startValueDate == null || (date != null && FuzzyDates.isFuzzyDateAfterOrEqual(date, startValueDate))) &&
+			(endValueDate == null || date == null || FuzzyDates.isFuzzyDateBeforeOrEqual(date, endValueDate))
+	}
 }

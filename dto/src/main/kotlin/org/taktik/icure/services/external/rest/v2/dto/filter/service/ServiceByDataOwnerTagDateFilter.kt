@@ -18,6 +18,8 @@ import org.taktik.icure.services.external.rest.v2.dto.filter.VersionFilteringDto
  * value date range, sorted by value date.
  * The sort key is the value date of the service (or its opening date if there is no value date), ascending unless
  * [descending] is true.
+ * A service with neither a value date nor an opening date sorts before all the others: it is returned unless a start
+ * value date is set.
  * With [filterVersion] = [VersionFilteringDto.ANY] (default) a service appears once, at its first matching version in the
  * requested direction; with [VersionFilteringDto.LATEST] only services whose latest version matches are returned, at the
  * position of their latest version.

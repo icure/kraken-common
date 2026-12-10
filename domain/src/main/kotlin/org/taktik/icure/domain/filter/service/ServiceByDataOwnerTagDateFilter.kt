@@ -14,6 +14,8 @@ import org.taktik.icure.entities.embed.Service
  * The results are sorted by value date, defined as [Service.valueDate] (or [Service.openingDate] if the value date is null),
  * normalised as `d < 99999999 ? d * 1000000 : d`. The order is ascending unless [descending] is true.
  * The bounds are inclusive, and a day-precision bound (less than 99999999) covers the whole day.
+ * A service with neither a value date nor an opening date sorts before all the others: it is returned unless a start
+ * value date is set.
  *
  * [filterVersion] controls how versions of a service (the same service id in multiple contacts) are handled:
  * - [VersionFiltering.ANY] (default when null): a service appears once, at its first matching row in the requested direction.
