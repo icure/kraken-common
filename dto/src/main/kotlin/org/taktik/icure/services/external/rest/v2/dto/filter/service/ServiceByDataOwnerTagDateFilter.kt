@@ -1,0 +1,45 @@
+/*
+ * Copyright (c) 2026. Taktik SA, All rights reserved.
+ */
+package org.taktik.icure.services.external.rest.v2.dto.filter.service
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.fasterxml.jackson.annotation.JsonInclude
+import com.fasterxml.jackson.databind.JsonDeserializer
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize
+import org.taktik.icure.dto.annotations.filtering.ActiveField
+import org.taktik.icure.handlers.JsonPolymorphismRoot
+import org.taktik.icure.services.external.rest.v2.dto.embed.ServiceDto
+import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
+import org.taktik.icure.services.external.rest.v2.dto.filter.VersionFilteringDto
+
+/**
+ * Filter that matches services shared with a data owner, having a tag with the given type and code, optionally within a
+ * value date range, sorted by value date.
+ * The sort key is the value date of the service (or its opening date if there is no value date), ascending unless
+ * [descending] is true.
+ * With [filterVersion] = [VersionFilteringDto.ANY] (default) a service appears once, at its first matching version in the
+ * requested direction; with [VersionFilteringDto.LATEST] only services whose latest version matches are returned, at the
+ * position of their latest version.
+ */
+@JsonPolymorphismRoot(AbstractFilterDto::class)
+@JsonDeserialize(using = JsonDeserializer.None::class)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ServiceByDataOwnerTagDateFilter(
+	/** The id of the data owner. */
+	@ActiveField val dataOwnerId: String,
+	/** The type of the tag the services must have. */
+	@ActiveField val tagType: String,
+	/** The code of the tag the services must have. */
+	@ActiveField val tagCode: String,
+	/** Optional minimum value date (fuzzy date, inclusive). A day-precision bound covers the whole day. */
+	@ActiveField val startValueDate: Long? = null,
+	/** Optional maximum value date (fuzzy date, inclusive). A day-precision bound covers the whole day. */
+	@ActiveField val endValueDate: Long? = null,
+	/** If true, the services are sorted by descending value date; defaults to false (ascending). */
+	@ActiveField val descending: Boolean = false,
+	/** Optional version filtering; defaults to ANY. */
+	@ActiveField val filterVersion: VersionFilteringDto? = null,
+	override val desc: String? = null,
+) : AbstractFilterDto<ServiceDto>
