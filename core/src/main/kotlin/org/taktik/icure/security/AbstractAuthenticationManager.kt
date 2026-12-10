@@ -210,10 +210,8 @@ abstract class AbstractAuthenticationManager<
 	private fun doesUserContainsToken(
 		u: BaseUser,
 		appToken: String,
-	) = if (u.applicationTokens?.containsValue(appToken) == true) {
-		ContainsTokenResult(containsToken = true, isShortLivedToken = false)
-	} else {
-		u.authenticationTokens.values
+	): ContainsTokenResult {
+		return u.authenticationTokens.values
 			.asSequence()
 			.filter { authToken -> !authToken.isExpired() && authToken.deletionDate == null }
 			.firstOrNull { authToken -> passwordEncoder.matches(appToken, authToken.token) }
