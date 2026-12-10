@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.JsonDeserializer
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import com.fasterxml.jackson.databind.node.ArrayNode
+import com.google.common.annotations.VisibleForTesting
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -1412,7 +1413,48 @@ class ContactDAOImpl(
 			endValueDate = endValueDate,
 			descending = descending,
 		).map { it.serviceId }.distinct()
-		VersionFiltering.LATEST -> throw UnsupportedOperationException("LATEST is not implemented yet")
+		VersionFiltering.LATEST -> listLatestServiceIdsByDataOwnerTagDate(
+			datastoreInformation = datastoreInformation,
+			searchKeys = searchKeys,
+			tagType = tagType,
+			tagCode = tagCode,
+			startValueDate = startValueDate,
+			endValueDate = endValueDate,
+			descending = descending,
+		)
+	}
+
+	/**
+	 * [VersionFiltering.LATEST] branch of [listServiceIdsByDataOwnerTagDate], processing the rows in chunks of [chunkSize].
+	 * Public only so that tests can force a small [chunkSize]: not part of [ContactDAO].
+	 */
+	@VisibleForTesting
+	fun listLatestServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		chunkSize: Int = daoConfig.viewQueryChunkSize,
+	): Flow<String> = flow {
+		emitAll(
+			filterLatestServicesInOrder(
+				datastoreInformation = datastoreInformation,
+				client = couchDbDispatcher.getClient(datastoreInformation),
+				rows = tagDateRows(
+					datastoreInformation = datastoreInformation,
+					searchKeys = searchKeys,
+					tagType = tagType,
+					tagCode = tagCode,
+					startValueDate = startValueDate,
+					endValueDate = endValueDate,
+					descending = descending,
+				),
+				chunkSize = chunkSize,
+			),
+		)
 	}
 
 	/**
@@ -1765,36 +1807,75 @@ class ContactDAOImpl(
 		VersionFiltering.ANY -> services.mapTo(LinkedHashSet()) { it.serviceId }.asFlow()
 	}
 
-	@View(name = "by_service_latest", map = "classpath:js/contact/By_service_latest.js", reduce = "classpath:js/contact/By_service_latest_reduce.js", secondaryPartition = BEPPE_PARTITION)
 	private fun filterLatestServices(
 		datastoreInformation: IDatastoreInformation,
 		client: Client,
 		services: Collection<ContactIdMandatoryServiceId>
 	): Flow<String> = flow {
-		val allServiceIds = services.mapTo(TreeSet()) { it.serviceId }
-		val latestContactForServices = coroutineScope {
-			val semaphore = Semaphore(daoConfig.viewQueryMaxConcurrency)
-			allServiceIds.chunked(daoConfig.viewQueryChunkSize).map { chunk ->
-				async {
-					semaphore.withPermit {
-						val query = createQuery(
-							datastoreInformation = datastoreInformation,
-							legacyView = "by_service_latest" to  BEPPE_PARTITION,
-							configurationView = "by_service_latest"
-						)
-							.reduce(true)
-							.group(true)
-							.keys(chunk)
-						client.queryView<String, ComplexKey>(query).map {
-							it.key!! to (it.value!!.components[2] as String)
-						}.toList()
-					}
-				}
-			}.awaitAll().flatten().toMap()
-		}
+		val latestContactForServices = latestContactIdByServiceId(datastoreInformation, client, services.map { it.serviceId })
 		services.forEach {
 			if (latestContactForServices[it.serviceId] == it.contactId) emit(it.serviceId)
 		}
+	}
+
+	/**
+	 * Emits, in the order of [rows], the service id of each row coming from the latest contact of its service. Each
+	 * service id is emitted at most once. The rows are buffered in chunks of [chunkSize], and the latest contact of the
+	 * services of each chunk is looked up before emitting the chunk.
+	 */
+	private fun filterLatestServicesInOrder(
+		datastoreInformation: IDatastoreInformation,
+		client: Client,
+		rows: Flow<ContactIdMandatoryServiceId>,
+		chunkSize: Int = daoConfig.viewQueryChunkSize,
+	): Flow<String> = flow {
+		require(chunkSize > 0) { "chunkSize must be positive" }
+		val emitted = HashSet<String>()
+		val chunk = ArrayList<ContactIdMandatoryServiceId>(chunkSize)
+		suspend fun flushChunk() {
+			val latestContactForServices = latestContactIdByServiceId(datastoreInformation, client, chunk.map { it.serviceId })
+			chunk.forEach {
+				if (latestContactForServices[it.serviceId] == it.contactId && emitted.add(it.serviceId)) emit(it.serviceId)
+			}
+			chunk.clear()
+		}
+		rows.collect { row ->
+			if (row.serviceId !in emitted) {
+				chunk.add(row)
+				if (chunk.size >= chunkSize) flushChunk()
+			}
+		}
+		if (chunk.isNotEmpty()) flushChunk()
+	}
+
+	/**
+	 * Returns the id of the latest contact of each of the [serviceIds] according to the `by_service_latest` view. Services
+	 * unknown to the view are absent from the result.
+	 */
+	@View(name = "by_service_latest", map = "classpath:js/contact/By_service_latest.js", reduce = "classpath:js/contact/By_service_latest_reduce.js", secondaryPartition = BEPPE_PARTITION)
+	private suspend fun latestContactIdByServiceId(
+		datastoreInformation: IDatastoreInformation,
+		client: Client,
+		serviceIds: Collection<String>,
+	): Map<String, String> = coroutineScope {
+		val semaphore = Semaphore(daoConfig.viewQueryMaxConcurrency)
+		serviceIds.toCollection(TreeSet()).chunked(daoConfig.viewQueryChunkSize).map { chunk ->
+			async {
+				semaphore.withPermit {
+					val query = createQuery(
+						datastoreInformation = datastoreInformation,
+						legacyView = "by_service_latest" to  BEPPE_PARTITION,
+						configurationView = "by_service_latest"
+					)
+						.reduce(true)
+						.group(true)
+						.keys(chunk)
+					client.queryView<String, ComplexKey>(query).map {
+						it.key!! to (it.value!!.components[2] as String)
+					}.toList()
+				}
+			}
+		}.awaitAll().flatten().toMap()
 	}
 
 	override suspend fun warmupPartition(datastoreInformation: IDatastoreInformation, partition: Partitions) {
