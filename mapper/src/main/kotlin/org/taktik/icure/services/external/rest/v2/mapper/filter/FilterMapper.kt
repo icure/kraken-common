@@ -202,6 +202,7 @@ import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByHc
 import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByHcPartyTagCodeDateFilter
 import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByHcPartyTagCodesFilter
 import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByDataOwnerTagCodesFilter
+import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByDataOwnerTagDateFilter
 import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByDataOwnerPatientTagCodesFilter
 import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByDataOwnerCodeCodesFilter
 import org.taktik.icure.services.external.rest.v2.dto.filter.service.ServiceByDataOwnerPatientCodeCodesFilter
@@ -526,6 +527,7 @@ abstract class FilterV2Mapper {
 	abstract fun map(filterDto: ServiceByHcPartyPatientCodesFilter): org.taktik.icure.domain.filter.impl.service.ServiceByHcPartyPatientCodesFilter
 	abstract fun map(filterDto: ServiceByHcPartyPatientTagCodesFilter): org.taktik.icure.domain.filter.impl.service.ServiceByHcPartyPatientTagCodesFilter
 	abstract fun map(filterDto: ServiceByDataOwnerTagCodesFilter): org.taktik.icure.domain.filter.impl.service.ServiceByDataOwnerTagCodesFilter
+	abstract fun map(filterDto: ServiceByDataOwnerTagDateFilter): org.taktik.icure.domain.filter.impl.service.ServiceByDataOwnerTagDateFilter
 	abstract fun map(filterDto: ServiceByDataOwnerPatientTagCodesFilter): org.taktik.icure.domain.filter.impl.service.ServiceByDataOwnerPatientTagCodesFilter
 	abstract fun map(filterDto: ServiceByDataOwnerCodeCodesFilter): org.taktik.icure.domain.filter.impl.service.ServiceByDataOwnerCodeCodesFilter
 	abstract fun map(filterDto: ServiceByDataOwnerPatientCodeCodesFilter): org.taktik.icure.domain.filter.impl.service.ServiceByDataOwnerPatientCodeCodesFilter
@@ -554,6 +556,7 @@ abstract class FilterV2Mapper {
 		is ServiceByHcPartyPatientCodesFilter -> map(filterDto)
 		is ServiceByHcPartyPatientTagCodesFilter -> map(filterDto)
 		is ServiceByDataOwnerTagCodesFilter -> map(filterDto)
+		is ServiceByDataOwnerTagDateFilter -> map(filterDto)
 		is ServiceByDataOwnerPatientTagCodesFilter -> map(filterDto)
 		is ServiceByDataOwnerCodeCodesFilter -> map(filterDto)
 		is ServiceByDataOwnerPatientCodeCodesFilter -> map(filterDto)

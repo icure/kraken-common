@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.DeserializationContext
 import com.fasterxml.jackson.databind.JsonDeserializer
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize
 import com.fasterxml.jackson.databind.node.ArrayNode
+import com.google.common.annotations.VisibleForTesting
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -512,18 +513,44 @@ class ContactDAOImpl(
 		startDate: Long? = null,
 		endDate: Long? = null,
 		descending: Boolean = false,
+	): NoDocViewQueries = createByHcPartyTagNormalisedDateQueries(
+		datastoreInformation = datastoreInformation,
+		legacyViews = legacyViews,
+		configurationView = configurationView,
+		hcPartyId = hcPartyId,
+		type = type,
+		code = code,
+		normalisedStartDate = startDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startDate,
+		normalisedEndDate = endDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: endDate,
+		descending = descending,
+	)
+
+	/**
+	 * Same as [createByHcPartyTagDateQueries], but the date bounds are used as they are: they must already be in the
+	 * form the views index dates with (`d < 99999999 ? d * 1000000 : d`).
+	 */
+	private suspend fun createByHcPartyTagNormalisedDateQueries(
+		datastoreInformation: IDatastoreInformation,
+		legacyViews: List<Pair<String, String?>>,
+		configurationView: String,
+		hcPartyId: String,
+		type: String?,
+		code: String?,
+		normalisedStartDate: Long?,
+		normalisedEndDate: Long?,
+		descending: Boolean,
 	): NoDocViewQueries {
 		val from = ComplexKey.of(
 			hcPartyId,
 			type,
 			code,
-			startDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startDate,
+			normalisedStartDate,
 		)
 		val to = ComplexKey.of(
 			hcPartyId,
 			type ?: ComplexKey.emptyObject(),
 			code ?: ComplexKey.emptyObject(),
-			endDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: endDate ?: ComplexKey.emptyObject(),
+			normalisedEndDate ?: ComplexKey.emptyObject(),
 		)
 
 		return createQueries(
@@ -1393,6 +1420,203 @@ class ContactDAOImpl(
 		)
 	}
 
+	override fun listServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		filterVersion: VersionFiltering,
+	): Flow<String> = when (filterVersion) {
+		VersionFiltering.ANY -> listAnyServiceIdsByDataOwnerTagDate(
+			datastoreInformation = datastoreInformation,
+			searchKeys = searchKeys,
+			tagType = tagType,
+			tagCode = tagCode,
+			startValueDate = startValueDate,
+			endValueDate = endValueDate,
+			descending = descending,
+		)
+		VersionFiltering.LATEST -> listLatestServiceIdsByDataOwnerTagDate(
+			datastoreInformation = datastoreInformation,
+			searchKeys = searchKeys,
+			tagType = tagType,
+			tagCode = tagCode,
+			startValueDate = startValueDate,
+			endValueDate = endValueDate,
+			descending = descending,
+		)
+	}
+
+	/**
+	 * [VersionFiltering.ANY] branch of [listServiceIdsByDataOwnerTagDate], running at most [maxConcurrency] view queries
+	 * at a time. Public only so that tests can force a small [maxConcurrency]: not part of [ContactDAO].
+	 */
+	@VisibleForTesting
+	fun listAnyServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		maxConcurrency: Int = daoConfig.viewQueryMaxConcurrency,
+	): Flow<String> = tagDateRows(
+		datastoreInformation = datastoreInformation,
+		searchKeys = searchKeys,
+		tagType = tagType,
+		tagCode = tagCode,
+		startValueDate = startValueDate,
+		endValueDate = endValueDate,
+		descending = descending,
+		maxConcurrency = maxConcurrency,
+	).map { it.serviceId }.distinct()
+
+	/**
+	 * [VersionFiltering.LATEST] branch of [listServiceIdsByDataOwnerTagDate], processing the rows in chunks of [chunkSize]
+	 * and running at most [maxConcurrency] view queries at a time.
+	 * Public only so that tests can force a small [chunkSize] or [maxConcurrency]: not part of [ContactDAO].
+	 */
+	@VisibleForTesting
+	fun listLatestServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		chunkSize: Int = daoConfig.viewQueryChunkSize,
+		maxConcurrency: Int = daoConfig.viewQueryMaxConcurrency,
+	): Flow<String> = flow {
+		emitAll(
+			filterLatestServicesInOrder(
+				datastoreInformation = datastoreInformation,
+				client = couchDbDispatcher.getClient(datastoreInformation),
+				rows = tagDateRows(
+					datastoreInformation = datastoreInformation,
+					searchKeys = searchKeys,
+					tagType = tagType,
+					tagCode = tagCode,
+					startValueDate = startValueDate,
+					endValueDate = endValueDate,
+					descending = descending,
+					maxConcurrency = maxConcurrency,
+				),
+				chunkSize = chunkSize,
+			),
+		)
+	}
+
+	/**
+	 * Emits a (contact id, service id) pair for every row of the service by tag and value date views matching the
+	 * [searchKeys], [tagType], [tagCode] and the value date bounds, in index order (by normalised value date, ascending
+	 * unless [descending]). A day-precision [endValueDate] (less than 99999999) is extended to the last second of that day.
+	 *
+	 * Every search key needs one query per view. As long as there are at most [maxConcurrency] queries, they run together
+	 * and their rows are merged while streaming. With more queries, at most [maxConcurrency] of them run at a time: their
+	 * rows are all loaded in memory, then merged, so the first row is emitted only once every query has completed.
+	 */
+	@Views(
+		View(name = "service_by_hcparty_tag", map = "classpath:js/contact/Service_by_hcparty_tag.js"),
+		View(name = "service_by_data_owner_tag", map = "classpath:js/contact/Service_by_data_owner_tag.js", secondaryPartition = DATA_OWNER_PARTITION),
+	)
+	private fun tagDateRows(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		maxConcurrency: Int = daoConfig.viewQueryMaxConcurrency,
+	): Flow<ContactIdMandatoryServiceId> = flow {
+		require(maxConcurrency > 0) { "maxConcurrency must be positive" }
+		if (searchKeys.isEmpty()) return@flow
+		// Bounds normalised once, here, as the views index dates: the queries use them as they are.
+		// CouchDB rejects a reversed key range, which can match nothing anyway.
+		val normalisedStart = startValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 } ?: startValueDate
+		val normalisedEnd = endValueDate?.takeIf { it < 99999999 }?.let { it * 1000000 + 235959 } ?: endValueDate
+		if (normalisedStart != null && normalisedEnd != null && normalisedStart > normalisedEnd) return@flow
+		val client = couchDbDispatcher.getClient(datastoreInformation)
+
+		suspend fun queriesFor(searchKey: String) = createByHcPartyTagNormalisedDateQueries(
+			datastoreInformation = datastoreInformation,
+			legacyViews = listOf(
+				"service_by_hcparty_tag".main(),
+				"service_by_data_owner_tag" to DATA_OWNER_PARTITION,
+			),
+			configurationView = "service_by_all_delegates_tag",
+			hcPartyId = searchKey,
+			type = tagType,
+			code = tagCode,
+			normalisedStartDate = normalisedStart,
+			normalisedEndDate = normalisedEnd,
+			descending = descending,
+		)
+
+		val queries = searchKeys.map { queriesFor(it) }.reduce(NoDocViewQueries::plus)
+		if (queries.size > maxConcurrency) {
+			// Too many queries to keep them all open for a streaming merge: runs them a few at a time, then merges in memory.
+			data class Row(val date: Long?, val contactId: String, val serviceId: String)
+			val rowsOfQueries = coroutineScope {
+				val semaphore = Semaphore(maxConcurrency)
+				queries.map { query ->
+					async {
+						// The permit is held until the response of the query has been read completely
+						semaphore.withPermit {
+							client.queryView<ComplexKey, String>(query).mapNotNull { row ->
+								row.value?.let { Row((row.key?.components?.get(3) as? Number)?.toLong(), row.id, it) }
+							}.toList()
+						}
+					}
+				}.awaitAll()
+			}
+			// Same order as the streaming merge: by date in the requested direction (a missing date being the lowest),
+			// then by contact id. The same row comes once per view and search key giving access to its contact.
+			val sortedRows = rowsOfQueries.flatten().sortedWith(
+				buildComparator<Row>(descending, { it.date }).thenBy { it.contactId }.thenBy { it.serviceId },
+			)
+			var previous: Row? = null
+			sortedRows.forEach { row ->
+				if (row != previous) emit(ContactIdMandatoryServiceId(row.contactId, row.serviceId))
+				previous = row
+			}
+			return@flow
+		}
+
+		val rows = if (searchKeys.size == 1) {
+			client.interleave<ComplexKey, String>(
+				queries,
+				buildComparator(
+					descending,
+					{ it.components[0] as? String },
+					{ it.components[1] as? String },
+					{ it.components[2] as? String },
+					{ (it.components[3] as? Number)?.toLong() },
+				),
+				DeduplicationMode.ID_AND_VALUE,
+			)
+		} else {
+			// Each key's rows share the owner key, type and code, so they are sorted by date alone. Comparing on the date only
+			// merges the keys into one date-sorted flow (comparing on the owner key first would group the rows by key instead).
+			client.interleave<ComplexKey, String>(
+				queries,
+				buildComparator(descending, { (it.components[3] as? Number)?.toLong() }),
+				DeduplicationMode.ID_AND_VALUE,
+			)
+		}
+
+		emitAll(
+			rows.filterIsInstance<ViewRowNoDoc<ComplexKey, String>>().mapNotNull { row ->
+				row.value?.let { ContactIdMandatoryServiceId(row.id, it) }
+			},
+		)
+	}
+
 	override fun listServiceIdsByDataOwnerTagCodes(
 		datastoreInformation: IDatastoreInformation,
 		searchKeys: Set<String>,
@@ -1689,36 +1913,75 @@ class ContactDAOImpl(
 		VersionFiltering.ANY -> services.mapTo(LinkedHashSet()) { it.serviceId }.asFlow()
 	}
 
-	@View(name = "by_service_latest", map = "classpath:js/contact/By_service_latest.js", reduce = "classpath:js/contact/By_service_latest_reduce.js", secondaryPartition = BEPPE_PARTITION)
 	private fun filterLatestServices(
 		datastoreInformation: IDatastoreInformation,
 		client: Client,
 		services: Collection<ContactIdMandatoryServiceId>
 	): Flow<String> = flow {
-		val allServiceIds = services.mapTo(TreeSet()) { it.serviceId }
-		val latestContactForServices = coroutineScope {
-			val semaphore = Semaphore(daoConfig.viewQueryMaxConcurrency)
-			allServiceIds.chunked(daoConfig.viewQueryChunkSize).map { chunk ->
-				async {
-					semaphore.withPermit {
-						val query = createQuery(
-							datastoreInformation = datastoreInformation,
-							legacyView = "by_service_latest" to  BEPPE_PARTITION,
-							configurationView = "by_service_latest"
-						)
-							.reduce(true)
-							.group(true)
-							.keys(chunk)
-						client.queryView<String, ComplexKey>(query).map {
-							it.key!! to (it.value!!.components[2] as String)
-						}.toList()
-					}
-				}
-			}.awaitAll().flatten().toMap()
-		}
+		val latestContactForServices = latestContactIdByServiceId(datastoreInformation, client, services.map { it.serviceId })
 		services.forEach {
 			if (latestContactForServices[it.serviceId] == it.contactId) emit(it.serviceId)
 		}
+	}
+
+	/**
+	 * Emits, in the order of [rows], the service id of each row coming from the latest contact of its service. Each
+	 * service id is emitted at most once. The rows are buffered in chunks of [chunkSize], and the latest contact of the
+	 * services of each chunk is looked up before emitting the chunk.
+	 */
+	private fun filterLatestServicesInOrder(
+		datastoreInformation: IDatastoreInformation,
+		client: Client,
+		rows: Flow<ContactIdMandatoryServiceId>,
+		chunkSize: Int = daoConfig.viewQueryChunkSize,
+	): Flow<String> = flow {
+		require(chunkSize > 0) { "chunkSize must be positive" }
+		val emitted = HashSet<String>()
+		val chunk = ArrayList<ContactIdMandatoryServiceId>(chunkSize)
+		suspend fun flushChunk() {
+			val latestContactForServices = latestContactIdByServiceId(datastoreInformation, client, chunk.map { it.serviceId })
+			chunk.forEach {
+				if (latestContactForServices[it.serviceId] == it.contactId && emitted.add(it.serviceId)) emit(it.serviceId)
+			}
+			chunk.clear()
+		}
+		rows.collect { row ->
+			if (row.serviceId !in emitted) {
+				chunk.add(row)
+				if (chunk.size >= chunkSize) flushChunk()
+			}
+		}
+		if (chunk.isNotEmpty()) flushChunk()
+	}
+
+	/**
+	 * Returns the id of the latest contact of each of the [serviceIds] according to the `by_service_latest` view. Services
+	 * unknown to the view are absent from the result.
+	 */
+	@View(name = "by_service_latest", map = "classpath:js/contact/By_service_latest.js", reduce = "classpath:js/contact/By_service_latest_reduce.js", secondaryPartition = BEPPE_PARTITION)
+	private suspend fun latestContactIdByServiceId(
+		datastoreInformation: IDatastoreInformation,
+		client: Client,
+		serviceIds: Collection<String>,
+	): Map<String, String> = coroutineScope {
+		val semaphore = Semaphore(daoConfig.viewQueryMaxConcurrency)
+		serviceIds.toCollection(TreeSet()).chunked(daoConfig.viewQueryChunkSize).map { chunk ->
+			async {
+				semaphore.withPermit {
+					val query = createQuery(
+						datastoreInformation = datastoreInformation,
+						legacyView = "by_service_latest" to  BEPPE_PARTITION,
+						configurationView = "by_service_latest"
+					)
+						.reduce(true)
+						.group(true)
+						.keys(chunk)
+					client.queryView<String, LatestServiceVersionValue>(query).map {
+						it.key!! to it.value!!.contactId
+					}.toList()
+				}
+			}
+		}.awaitAll().flatten().toMap()
 	}
 
 	override suspend fun warmupPartition(datastoreInformation: IDatastoreInformation, partition: Partitions) {
