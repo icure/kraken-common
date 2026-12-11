@@ -155,6 +155,8 @@ data class User(
 
 	@JsonIgnore override val use2fa: Boolean? = null
 
+	@JsonIgnore override val passwordValidityStart: Nothing? = null
+
 	override fun withIdRev(id: String?, rev: String) = if (id != null) this.copy(id = id, rev = rev) else this.copy(rev = rev)
 	override fun withDeletionDate(deletionDate: Long?) = this.copy(deletionDate = deletionDate)
 

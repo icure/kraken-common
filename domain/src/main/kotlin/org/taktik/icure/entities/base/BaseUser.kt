@@ -2,12 +2,18 @@ package org.taktik.icure.entities.base
 
 import org.taktik.icure.entities.security.AuthenticationToken
 import org.taktik.icure.mergers.annotations.MergeStrategyUse
+import java.time.Instant
 
 interface BaseUser {
 	/**
 	 * Hashed version of the password (BCrypt is used for hashing).
 	 */
 	val passwordHash: String?
+
+	/**
+	 * Epoch time since when the password was valid. If null the password should be considered as always valid.
+	 */
+	val passwordValidityStart: Instant?
 
 	/**
 	 * Secret token used to verify 2fa

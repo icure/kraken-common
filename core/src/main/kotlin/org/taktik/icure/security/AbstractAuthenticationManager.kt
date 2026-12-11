@@ -22,6 +22,7 @@ import org.taktik.icure.security.jwt.JwtDetails
 import org.taktik.icure.security.jwt.JwtRefreshDetails
 import org.taktik.icure.security.jwt.JwtUtils
 import reactor.core.publisher.Mono
+import java.time.Instant
 import kotlin.time.ExperimentalTime
 
 abstract class AbstractAuthenticationManager<
@@ -188,7 +189,8 @@ abstract class AbstractAuthenticationManager<
 		}
 		val uses2fa = u.use2fa == true && u.secret?.isNotBlank() == true
 		return when {
-			u.passwordHash == null -> PasswordValidationStatus.Failure
+			u.passwordHash == null || u.passwordValidityStart.let { it != null && it > Instant.now() } ->
+				PasswordValidationStatus.Failure
 			uses2fa && verificationCodeSource is VerificationCodeSource.Separate -> when {
 				!passwordEncoder.matches(password, u.passwordHash) -> PasswordValidationStatus.Failure
 				verificationCodeSource.code == null -> PasswordValidationStatus.Missing2fa
@@ -243,7 +245,7 @@ abstract class AbstractAuthenticationManager<
 	) =
 		u.authenticationTokens.values
 			.asSequence()
-			.filter { authToken -> !authToken.isExpired() && authToken.deletionDate == null }
+			.filter { authToken -> !authToken.isInactive() && authToken.deletionDate == null }
 			.firstOrNull { authToken -> passwordEncoder.matches(appToken, authToken.token) }
 			?.let { authToken -> ContainsTokenResult(true, authToken.isShortLived) }
 			?: ContainsTokenResult(containsToken = false, isShortLivedToken = false)
