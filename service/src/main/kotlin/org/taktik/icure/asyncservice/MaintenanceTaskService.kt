@@ -62,8 +62,8 @@ interface MaintenanceTaskService : EntityWithSecureDelegationsService<Maintenanc
 	 * @return the restored entity
 	 */
 	suspend fun undeleteMaintenanceTask(id: String, rev: String): MaintenanceTask
-	suspend fun modifyMaintenanceTask(entity: MaintenanceTask): MaintenanceTask?
-	suspend fun createMaintenanceTask(entity: MaintenanceTask): MaintenanceTask
+	suspend fun modifyMaintenanceTask(entity: MaintenanceTask, dataOwnersToNotify: Set<String> = emptySet()): MaintenanceTask?
+	suspend fun createMaintenanceTask(entity: MaintenanceTask, dataOwnersToNotify: Set<String> = emptySet()): MaintenanceTask
 	fun modifyMaintenanceTasks(entities: Collection<MaintenanceTask>): Flow<MaintenanceTask>
 
 	/**
