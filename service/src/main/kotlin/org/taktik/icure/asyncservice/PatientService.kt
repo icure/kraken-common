@@ -98,11 +98,11 @@ interface PatientService :
 
 	suspend fun addDelegations(patientId: String, delegations: Collection<Delegation>): Patient?
 
-	suspend fun createPatient(patient: Patient): Patient
-	fun createPatients(patients: List<Patient>): Flow<Patient>
+	suspend fun createPatient(patient: Patient, dataOwnersToNotify: Set<String> = emptySet()): Patient
+	fun createPatients(patients: List<Patient>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
 
-	suspend fun modifyPatient(patient: Patient): Patient
-	fun modifyPatients(patients: List<Patient>): Flow<Patient>
+	suspend fun modifyPatient(patient: Patient, dataOwnersToNotify: Set<String> = emptySet()): Patient
+	fun modifyPatients(patients: List<Patient>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
 
 	suspend fun modifyPatientReferral(patient: Patient, referralId: String?, start: Instant?, end: Instant?): Patient?
 
