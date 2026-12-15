@@ -126,9 +126,9 @@ interface MessageService :
 
 	suspend fun addDelegation(messageId: String, delegation: Delegation): Message?
 
-	suspend fun createMessage(message: Message): Message
+	suspend fun createMessage(message: Message, dataOwnersToNotify: Set<String> = emptySet()): Message
 
-	fun createMessages(entities: List<Message>): Flow<Message>
+	fun createMessages(entities: List<Message>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	suspend fun getMessage(messageId: String): Message?
 
@@ -142,8 +142,8 @@ interface MessageService :
 	 */
 	fun getMessages(messageIds: List<String>): Flow<Message>
 
-	suspend fun modifyMessage(message: Message): Message
-	fun modifyMessages(messages: List<Message>): Flow<Message>
+	suspend fun modifyMessage(message: Message, dataOwnersToNotify: Set<String> = emptySet()): Message
+	fun modifyMessages(messages: List<Message>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	/**
 	 * Returns all the [Message]s that the current healthcare party can access, given the [Message.secretForeignKeys].
