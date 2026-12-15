@@ -22,8 +22,8 @@ interface CalendarItemService :
 	EntityWithSecureDelegationsService<CalendarItem>,
 	EntityWithConflictResolutionService<CalendarItem>,
 	EntityWithFilterService<CalendarItem> {
-	suspend fun createCalendarItem(calendarItem: CalendarItem): CalendarItem
-	fun createCalendarItems(calendarItems: List<CalendarItem>): Flow<CalendarItem>
+	suspend fun createCalendarItem(calendarItem: CalendarItem, dataOwnersToNotify: Set<String> = emptySet()): CalendarItem
+	fun createCalendarItems(calendarItems: List<CalendarItem>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	/**
 	 * Marks a batch of entities as deleted.
@@ -116,7 +116,7 @@ interface CalendarItemService :
 	fun findCalendarItemIdsByDataOwnerPatientStartTime(dataOwnerId: String, secretForeignKeys: Set<String>, startDate: Long?, endDate: Long?, descending: Boolean): Flow<String>
 	fun listCalendarItemsByHCPartyAndSecretPatientKeys(hcPartyId: String, secretPatientKeys: List<String>): Flow<CalendarItem>
 
-	suspend fun modifyCalendarItem(calendarItem: CalendarItem): CalendarItem
+	suspend fun modifyCalendarItem(calendarItem: CalendarItem, dataOwnersToNotify: Set<String> = emptySet()): CalendarItem
 
 	/**
 	 * Retrieves all [CalendarItem]s in a group in a format for pagination.
@@ -168,7 +168,7 @@ interface CalendarItemService :
 	 * @param entities a [Collection] of updated [CalendarItem].
 	 * @return a [Flow] containing all the [CalendarItem]s successfully updated.
 	 */
-	fun modifyCalendarItems(entities: Collection<CalendarItem>): Flow<CalendarItem>
+	fun modifyCalendarItems(entities: Collection<CalendarItem>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	fun findCalendarItemsByHCPartyAndSecretPatientKeys(
 		hcPartyId: String,
