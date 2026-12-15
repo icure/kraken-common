@@ -20,7 +20,7 @@ interface HealthElementService :
 	EntityWithSecureDelegationsService<HealthElement>,
 	EntityWithConflictResolutionService<HealthElement>,
 	EntityWithFilterService<HealthElement> {
-	suspend fun createHealthElement(healthElement: HealthElement): HealthElement
+	suspend fun createHealthElement(healthElement: HealthElement, dataOwnersToNotify: Set<String> = emptySet()): HealthElement
 
 	suspend fun getHealthElement(healthElementId: String): HealthElement?
 	fun getHealthElements(healthElementIds: Collection<String>): Flow<HealthElement>
@@ -112,10 +112,10 @@ interface HealthElementService :
 	suspend fun undeleteHealthElement(id: String, rev: String): HealthElement
 	fun undeleteHealthElements(healthElementIds: List<IdAndRev>): Flow<HealthElement>
 
-	suspend fun modifyHealthElement(healthElement: HealthElement): HealthElement
+	suspend fun modifyHealthElement(healthElement: HealthElement, dataOwnersToNotify: Set<String> = emptySet()): HealthElement
 
 	suspend fun addDelegations(healthElementId: String, delegations: List<Delegation>): HealthElement?
 
-	fun modifyEntities(entities: Flow<HealthElement>): Flow<HealthElement>
-	fun createEntities(entities: Flow<HealthElement>): Flow<HealthElement>
+	fun modifyEntities(entities: Flow<HealthElement>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<HealthElement>
+	fun createEntities(entities: Flow<HealthElement>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<HealthElement>
 }
