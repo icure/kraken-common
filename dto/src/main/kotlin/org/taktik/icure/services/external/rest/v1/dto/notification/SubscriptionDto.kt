@@ -20,5 +20,6 @@ data class SubscriptionDto<O : IdentifiableDto<String>>(
 		CREATE,
 		UPDATE,
 		DELETE,
+		SECURITY_METADATA_UPDATE,
 	}
 }

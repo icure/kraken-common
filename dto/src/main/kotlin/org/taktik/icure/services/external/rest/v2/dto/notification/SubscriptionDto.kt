@@ -39,4 +39,5 @@ enum class SubscriptionEventType {
 	CREATE,
 	UPDATE,
 	DELETE,
+	SECURITY_METADATA_UPDATE,
 }
