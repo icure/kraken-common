@@ -3,6 +3,7 @@
  */
 package org.taktik.icure.entities
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -113,7 +114,8 @@ import org.taktik.icure.validation.ValidCode
  *
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@JsonIgnoreProperties(ignoreUnknown = true)
+// validForStore: older versions serialized isValidForStore; must be ignored on deserialization even without ignoreUnknown
+@JsonIgnoreProperties(value = ["validForStore"], ignoreUnknown = true)
 @Mergeable(["id"])
 data class Patient(
 	@param:JsonProperty("_id") override val id: String,
@@ -251,5 +253,6 @@ data class Patient(
 	override val dataOwnersWithExplicitAccess: Map<String, AccessLevel>
 		get() = super.dataOwnersWithExplicitAccess + mapOf(id to AccessLevel.WRITE)
 
+	@JsonIgnore
 	fun isValidForStore() = firstName != null || lastName != null || encryptedSelf != null || deletionDate != null
 }
