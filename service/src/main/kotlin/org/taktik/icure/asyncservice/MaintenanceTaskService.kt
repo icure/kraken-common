@@ -26,7 +26,7 @@ interface MaintenanceTaskService : EntityWithSecureDelegationsService<Maintenanc
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [MaintenanceTask]s.
 	 */
-	fun deleteMaintenanceTasks(ids: List<IdAndRev>): Flow<MaintenanceTask>
+	fun deleteMaintenanceTasks(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<MaintenanceTask>
 
 	/**
 	 * Marks an entity as deleted.
@@ -39,7 +39,7 @@ interface MaintenanceTaskService : EntityWithSecureDelegationsService<Maintenanc
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteMaintenanceTask(id: String, rev: String?): MaintenanceTask
+	suspend fun deleteMaintenanceTask(id: String, rev: String?, dataOwnersToNotify: Set<String> = emptySet()): MaintenanceTask
 
 	/**
 	 * Deletes an entity.
@@ -61,7 +61,7 @@ interface MaintenanceTaskService : EntityWithSecureDelegationsService<Maintenanc
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteMaintenanceTask(id: String, rev: String): MaintenanceTask
+	suspend fun undeleteMaintenanceTask(id: String, rev: String, dataOwnersToNotify: Set<String> = emptySet()): MaintenanceTask
 	suspend fun modifyMaintenanceTask(entity: MaintenanceTask, dataOwnersToNotify: Set<String> = emptySet()): MaintenanceTask?
 	suspend fun createMaintenanceTask(entity: MaintenanceTask, dataOwnersToNotify: Set<String> = emptySet()): MaintenanceTask
 	fun modifyMaintenanceTasks(entities: Collection<MaintenanceTask>): Flow<MaintenanceTask>
