@@ -81,7 +81,7 @@ interface ContactService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [Contact].
 	 */
-	fun deleteContacts(ids: List<IdAndRev>): Flow<Contact>
+	fun deleteContacts(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
 	/**
 	 * Marks an entity as deleted.
@@ -94,7 +94,7 @@ interface ContactService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteContact(id: String, rev: String?): Contact
+	suspend fun deleteContact(id: String, rev: String?, dataOwnersToNotify: Set<String> = emptySet()): Contact
 
 	/**
 	 * Deletes an entity.
@@ -117,8 +117,8 @@ interface ContactService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteContact(id: String, rev: String): Contact
-	fun undeleteContacts(contactIds: List<IdAndRev>): Flow<Contact>
+	suspend fun undeleteContact(id: String, rev: String, dataOwnersToNotify: Set<String> = emptySet()): Contact
+	fun undeleteContacts(contactIds: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
 	suspend fun modifyContact(contact: Contact, dataOwnersToNotify: Set<String> = emptySet()): Contact
 	suspend fun getService(serviceId: String): Service?
