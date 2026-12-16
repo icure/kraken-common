@@ -8,6 +8,9 @@ import org.taktik.icure.handlers.JsonPolymorphismRoot
 import org.taktik.icure.services.external.rest.v2.dto.MessageDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import java.time.Instant
+import com.fasterxml.jackson.databind.annotation.JsonSerialize
+import org.taktik.icure.utils.InstantDeserializer
+import org.taktik.icure.utils.InstantSerializer
 import com.fasterxml.jackson.annotation.JsonFilter
 import org.taktik.icure.dto.annotations.filtering.ActiveField
 
@@ -24,8 +27,12 @@ data class MessageByDataOwnerTransportGuidSentDateFilter(
 	/** The transport guid to match. */
 	@ActiveField val transportGuid: String,
 	/** The start of the sent date range (inclusive). */
+	@param:JsonSerialize(using = InstantSerializer::class)
+	@param:JsonDeserialize(using = InstantDeserializer::class)
 	@ActiveField val fromDate: Instant?,
 	/** The end of the sent date range (inclusive). */
+	@param:JsonSerialize(using = InstantSerializer::class)
+	@param:JsonDeserialize(using = InstantDeserializer::class)
 	@ActiveField val toDate: Instant?,
 	/** Whether to return results in descending order. */
 	@ActiveField val descending: Boolean? = null,

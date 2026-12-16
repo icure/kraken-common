@@ -1,17 +1,9 @@
-@Suppress("DSL_SCOPE_VIOLATION") // TODO: Remove once KTIJ-19369 is fixed (https://youtrack.jetbrains.com/issue/KTIJ-19369)
 plugins {
     id("com.icure.kotlin-library-conventions")
 
     alias(coreLibs.plugins.ksp)
-    alias(coreLibs.plugins.mavenRepository)
-    alias(coreLibs.plugins.gitVersion)
     alias(coreLibs.plugins.kotlinAllOpen)
 }
-
-val gitVersion: String? by project
-
-group = "org.taktik.icure"
-version = gitVersion ?: "0.0.1-SNAPSHOT"
 
 dependencies {
     ksp(group = "io.icure", name = "kmap", version = coreLibs.versions.kmap.orNull)

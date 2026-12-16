@@ -8,6 +8,9 @@ import org.taktik.icure.handlers.JsonPolymorphismRoot
 import org.taktik.icure.services.external.rest.v2.dto.AccessLogDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import java.time.Instant
+import com.fasterxml.jackson.databind.annotation.JsonSerialize
+import org.taktik.icure.utils.InstantDeserializer
+import org.taktik.icure.utils.InstantSerializer
 import com.fasterxml.jackson.annotation.JsonFilter
 import org.taktik.icure.dto.annotations.filtering.ActiveField
 
@@ -22,8 +25,12 @@ data class AccessLogByDateFilter(
 	/** Optional description of this filter. */
 	override val desc: String? = null,
 	/** The start of the date range (inclusive). */
+	@param:JsonSerialize(using = InstantSerializer::class)
+	@param:JsonDeserialize(using = InstantDeserializer::class)
 	@ActiveField val startDate: Instant?,
 	/** The end of the date range (inclusive). */
+	@param:JsonSerialize(using = InstantSerializer::class)
+	@param:JsonDeserialize(using = InstantDeserializer::class)
 	@ActiveField val endDate: Instant?,
 	/** Whether to return results in descending order. */
 	@ActiveField val descending: Boolean?,
