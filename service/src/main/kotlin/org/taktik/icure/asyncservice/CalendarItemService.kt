@@ -36,7 +36,7 @@ interface CalendarItemService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [CalendarItem].
 	 */
-	fun deleteCalendarItems(ids: List<IdAndRev>): Flow<CalendarItem>
+	fun deleteCalendarItems(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	/**
 	 * Marks an entity as deleted.
@@ -49,7 +49,7 @@ interface CalendarItemService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteCalendarItem(id: String, rev: String?): CalendarItem
+	suspend fun deleteCalendarItem(id: String, rev: String?, dataOwnersToNotify: Set<String> = emptySet()): CalendarItem
 
 	/**
 	 * Deletes an entity.
@@ -72,8 +72,8 @@ interface CalendarItemService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteCalendarItem(id: String, rev: String): CalendarItem
-	fun undeleteCalendarItems(ids: List<IdAndRev>): Flow<CalendarItem>
+	suspend fun undeleteCalendarItem(id: String, rev: String, dataOwnersToNotify: Set<String> = emptySet()): CalendarItem
+	fun undeleteCalendarItems(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	suspend fun getCalendarItem(calendarItemId: String): CalendarItem?
 	fun getCalendarItemByPeriodAndHcPartyId(startDate: Long, endDate: Long, hcPartyId: String): Flow<CalendarItem>
