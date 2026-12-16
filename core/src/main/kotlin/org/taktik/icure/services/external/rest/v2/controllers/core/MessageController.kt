@@ -35,11 +35,13 @@ import org.taktik.icure.asyncservice.MessageService
 import org.taktik.icure.cache.ReactorCacheInjector
 import org.taktik.icure.config.SharedPaginationConfig
 import org.taktik.icure.db.PaginationOffset
+import org.taktik.icure.entities.Message
 import org.taktik.icure.entities.conflicts.ConflictResolutionStrategy
 import org.taktik.icure.pagination.PaginatedFlux
 import org.taktik.icure.pagination.asPaginatedFlux
 import org.taktik.icure.pagination.mapElements
 import org.taktik.icure.services.external.rest.v2.dto.IcureStubDto
+import org.taktik.icure.services.external.rest.v2.dto.IdWithRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsAndRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsDto
 import org.taktik.icure.services.external.rest.v2.dto.MessageDto
@@ -52,6 +54,8 @@ import org.taktik.icure.services.external.rest.v2.dto.conflicts.MergeResultDto
 import org.taktik.icure.services.external.rest.v2.dto.couchdb.DocIdentifierDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.chain.FilterChain
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.EntityBulkShareResultDto
 import org.taktik.icure.services.external.rest.v2.mapper.IdWithRevV2Mapper
@@ -108,6 +112,17 @@ class MessageController(
 		messageV2Mapper.map(messageService.createMessage(messageV2Mapper.map(messageDto)))
 	}
 
+	@Operation(summary = "Create a message and notify the given data owners")
+	@PostMapping("/withNotifications")
+	fun createMessageWithNotifications(
+		@RequestBody message: EntityWithNotificationsDto<MessageDto>,
+	): Mono<MessageDto> = mono {
+		messageService.createMessage(
+			message.entity.toEntity(),
+			message.notify
+		).toDto()
+	}
+
 	@Operation(summary = "Creates a batch of Message")
 	@PostMapping("/batch")
 	fun createMessages(
@@ -116,6 +131,15 @@ class MessageController(
 		.createMessages(
 			messageDtos.map(messageV2Mapper::map)
 		).map(messageV2Mapper::map).injectReactorContext()
+
+	@Operation(summary = "Create messages in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/batch")
+	fun createMessagesWithNotifications(
+		@RequestBody messages: List<EntityWithNotificationsDto<MessageDto>>,
+	): Flux<MessageDto> = messageService.createMessages(
+		messages.map { it.entity.toEntity() },
+		messages.associate { it.entity.id to it.notify },
+	).map { it.toDto() }.injectReactorContext()
 
 
 	@Operation(summary = "Deletes multiple Messages")
@@ -127,6 +151,19 @@ class MessageController(
 			messageIds.ids.map { IdAndRev(it, null) },
 		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Delete messages in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/delete/batch")
+	fun deleteMessagesWithNotifications(
+		@RequestBody messages: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<DocIdentifierDto> = flow {
+		emitAll(
+			messageService.deleteMessages(
+				messages.map { idWithRevV2Mapper.map(it.entity) },
+				messages.associate { it.entity.id to it.notify },
+			).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) },
+		)
+	}.injectReactorContext()
 
 	@Operation(summary = "Deletes multiple Messages if they match the provided revs")
 	@PostMapping("/delete/batch/withrev")
@@ -149,12 +186,34 @@ class MessageController(
 		}
 	}
 
+	@Operation(summary = "Delete a message and notify the given data owners")
+	@PostMapping("/withNotifications/delete")
+	fun deleteMessageWithNotifications(
+		@RequestBody message: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<DocIdentifierDto> = mono {
+		messageService.deleteMessage(message.entity.id, message.entity.rev, message.notify).let {
+			docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev))
+		}
+	}
+
 	@PostMapping("/undelete/{messageId}")
 	fun undeleteMessage(
 		@PathVariable messageId: String,
 		@RequestParam(required = true) rev: String,
 	): Mono<MessageDto> = reactorCacheInjector.monoWithCachedContext(10) {
 		messageV2Mapper.map(messageService.undeleteMessage(messageId, rev))
+	}
+
+	@Operation(summary = "Undelete a message and notify the given data owners")
+	@PostMapping("/withNotifications/undelete")
+	fun undeleteMessageWithNotifications(
+		@RequestBody message: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<MessageDto> = mono {
+		messageService.undeleteMessage(
+			message.entity.id,
+			requireNotNull(message.entity.rev) { "The rev of the message to undelete is required" },
+			message.notify,
+		).toDto()
 	}
 
 	@PostMapping("/undelete/batch")
@@ -165,6 +224,19 @@ class MessageController(
 			messageIds.ids.map(idWithRevV2Mapper::map),
 		).map(messageV2Mapper::map)
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Undelete messages in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/undelete/batch")
+	fun undeleteMessagesWithNotifications(
+		@RequestBody messages: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<MessageDto> = flow {
+		emitAll(
+			messageService.undeleteMessages(
+				messages.map { idWithRevV2Mapper.map(it.entity) },
+				messages.associate { it.entity.id to it.notify },
+			).map { it.toDto() },
+		)
+	}.injectReactorContext()
 
 	@DeleteMapping("/purge/{messageId}")
 	fun purgeMessage(
@@ -385,6 +457,14 @@ class MessageController(
 		messageService.modifyMessage(messageV2Mapper.map(messageDto)).let { messageV2Mapper.map(it) }
 	}
 
+	@Operation(summary = "Modify a message and notify the given data owners")
+	@PutMapping("/withNotifications")
+	fun modifyMessageWithNotifications(
+		@RequestBody message: EntityWithNotificationsDto<MessageDto>,
+	): Mono<MessageDto> = mono {
+		messageService.modifyMessage(message.entity.toEntity(), message.notify).toDto()
+	}
+
 	@Operation(summary = "Updates a batch of Messages")
 	@PutMapping("/batch")
 	fun modifyMessages(
@@ -393,6 +473,15 @@ class MessageController(
 		.modifyMessages(messageDtos.map(messageV2Mapper::map))
 		.map(messageV2Mapper::map)
 		.injectReactorContext()
+
+	@Operation(summary = "Modify messages in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/batch")
+	fun modifyMessagesWithNotifications(
+		@RequestBody messages: List<EntityWithNotificationsDto<MessageDto>>,
+	): Flux<MessageDto> = messageService.modifyMessages(
+		messages.map { it.entity.toEntity() },
+		messages.associate { it.entity.id to it.notify },
+	).map { it.toDto() }.injectReactorContext()
 
 	@Operation(summary = "Set status bits for given list of Messages")
 	@PutMapping("/status/{status}")
@@ -432,6 +521,19 @@ class MessageController(
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
+	@Operation(summary = "Share messages in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdate")
+	fun bulkShareWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<MessageDto>> = flow {
+		emitAll(
+			messageService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
 	@Operation(description = "Shares one or more messages with one or more data owners but does not return the updated entity.")
 	@PutMapping("/bulkSharedMetadataUpdateMinimal")
 	fun bulkShareMinimal(
@@ -442,6 +544,19 @@ class MessageController(
 				.bulkShareOrUpdateMetadata(
 					entityShareOrMetadataUpdateRequestV2Mapper.map(request),
 				).map { bulkShareResultV2Mapper.map(it).minimal() },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
+	@Operation(summary = "Share messages in bulk without returning them and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdateMinimal")
+	fun bulkShareMinimalWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<Nothing>> = flow {
+		emitAll(
+			messageService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it).minimal() },
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
@@ -509,4 +624,8 @@ class MessageController(
 		)
 		.map(mergeResultV2Mapper::map)
 		.injectReactorContext()
+
+	private fun MessageDto.toEntity(): Message = messageV2Mapper.map(this)
+
+	private fun Message.toDto(): MessageDto = messageV2Mapper.map(this)
 }
