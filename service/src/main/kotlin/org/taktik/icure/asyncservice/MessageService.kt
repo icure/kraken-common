@@ -207,7 +207,7 @@ interface MessageService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [Message].
 	 */
-	fun deleteMessages(ids: List<IdAndRev>): Flow<Message>
+	fun deleteMessages(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	/**
 	 * Marks an entity as deleted.
@@ -220,7 +220,7 @@ interface MessageService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteMessage(id: String, rev: String?): Message
+	suspend fun deleteMessage(id: String, rev: String?, dataOwnersToNotify: Set<String> = emptySet()): Message
 
 	/**
 	 * Deletes an entity.
@@ -243,6 +243,6 @@ interface MessageService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteMessage(id: String, rev: String): Message
-	fun undeleteMessages(messageIds: List<IdAndRev>): Flow<Message>
+	suspend fun undeleteMessage(id: String, rev: String, dataOwnersToNotify: Set<String> = emptySet()): Message
+	fun undeleteMessages(messageIds: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 }
