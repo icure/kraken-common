@@ -126,9 +126,9 @@ interface MessageService :
 
 	suspend fun addDelegation(messageId: String, delegation: Delegation): Message?
 
-	suspend fun createMessage(message: Message, dataOwnersToNotify: Set<String> = emptySet()): Message
+	suspend fun createMessage(message: Message, notify: Set<String> = emptySet()): Message
 
-	fun createMessages(entities: List<Message>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
+	fun createMessages(entities: List<Message>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	suspend fun getMessage(messageId: String): Message?
 
@@ -142,8 +142,8 @@ interface MessageService :
 	 */
 	fun getMessages(messageIds: List<String>): Flow<Message>
 
-	suspend fun modifyMessage(message: Message, dataOwnersToNotify: Set<String> = emptySet()): Message
-	fun modifyMessages(messages: List<Message>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
+	suspend fun modifyMessage(message: Message, notify: Set<String> = emptySet()): Message
+	fun modifyMessages(messages: List<Message>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	/**
 	 * Returns all the [Message]s that the current healthcare party can access, given the [Message.secretForeignKeys].
@@ -207,7 +207,7 @@ interface MessageService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [Message].
 	 */
-	fun deleteMessages(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
+	fun deleteMessages(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	/**
 	 * Marks an entity as deleted.
@@ -220,7 +220,7 @@ interface MessageService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteMessage(id: String, rev: String?, dataOwnersToNotify: Set<String> = emptySet()): Message
+	suspend fun deleteMessage(id: String, rev: String?, notify: Set<String> = emptySet()): Message
 
 	/**
 	 * Deletes an entity.
@@ -243,6 +243,6 @@ interface MessageService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteMessage(id: String, rev: String, dataOwnersToNotify: Set<String> = emptySet()): Message
-	fun undeleteMessages(messageIds: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Message>
+	suspend fun undeleteMessage(id: String, rev: String, notify: Set<String> = emptySet()): Message
+	fun undeleteMessages(messageIds: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 }

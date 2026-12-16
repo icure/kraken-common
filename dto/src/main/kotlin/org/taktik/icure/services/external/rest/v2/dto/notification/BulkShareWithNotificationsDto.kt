@@ -24,5 +24,5 @@ data class BulkShareWithNotificationsDto(
 	 * Ids of the data owners to notify of the change of each entity, by entity id, in addition to the subscribers that the
 	 * server can identify as having access to the entity. They are only used to publish the event, and are not stored.
 	 */
-	@ActiveField val dataOwnersToNotify: Map<String, Set<String>> = emptyMap(),
+	@ActiveField val notify: Map<String, Set<String>> = emptyMap(),
 )

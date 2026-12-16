@@ -98,11 +98,11 @@ interface PatientService :
 
 	suspend fun addDelegations(patientId: String, delegations: Collection<Delegation>): Patient?
 
-	suspend fun createPatient(patient: Patient, dataOwnersToNotify: Set<String> = emptySet()): Patient
-	fun createPatients(patients: List<Patient>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
+	suspend fun createPatient(patient: Patient, notify: Set<String> = emptySet()): Patient
+	fun createPatients(patients: List<Patient>, notify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
 
-	suspend fun modifyPatient(patient: Patient, dataOwnersToNotify: Set<String> = emptySet()): Patient
-	fun modifyPatients(patients: List<Patient>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
+	suspend fun modifyPatient(patient: Patient, notify: Set<String> = emptySet()): Patient
+	fun modifyPatients(patients: List<Patient>, notify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
 
 	suspend fun modifyPatientReferral(patient: Patient, referralId: String?, start: Instant?, end: Instant?): Patient?
 
@@ -162,7 +162,7 @@ interface PatientService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [Patient]s.
 	 */
-	fun deletePatients(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
+	fun deletePatients(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
 
 	/**
 	 * Marks an entity as deleted.
@@ -175,7 +175,7 @@ interface PatientService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deletePatient(id: String, rev: String?, dataOwnersToNotify: Set<String> = emptySet()): Patient
+	suspend fun deletePatient(id: String, rev: String?, notify: Set<String> = emptySet()): Patient
 
 	/**
 	 * Deletes an entity.
@@ -198,7 +198,7 @@ interface PatientService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeletePatient(id: String, rev: String, dataOwnersToNotify: Set<String> = emptySet()): Patient
+	suspend fun undeletePatient(id: String, rev: String, notify: Set<String> = emptySet()): Patient
 
 	/**
 	 * Returns all the [Patient]s where [Patient.deletionDate] is after [start] and before [end], if provided, sorted
@@ -213,7 +213,7 @@ interface PatientService :
 	 */
 	fun findDeletedPatientsByDeleteDate(start: Long, end: Long?, descending: Boolean, paginationOffset: PaginationOffset<Long>): Flow<PaginationElement>
 	fun listDeletedPatientsByNames(firstName: String?, lastName: String?): Flow<Patient>
-	fun undeletePatients(ids: List<IdAndRev>, dataOwnersToNotify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
+	fun undeletePatients(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Patient>
 	fun getEntityIds(): Flow<String>
 
 	/**
