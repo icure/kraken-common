@@ -14,12 +14,14 @@ import org.taktik.icure.asynclogic.CalendarItemLogic
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.ExchangeDataMapLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
+import org.taktik.icure.asynclogic.base.LazySecurityAndValidationConfiguration
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
-import org.taktik.icure.config.CardinalVersionConfig
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.db.PaginationOffset
+import org.taktik.icure.entities.Agenda
 import org.taktik.icure.entities.CalendarItem
 import org.taktik.icure.entities.embed.SecurityMetadata
 import org.taktik.icure.mergers.Merger
@@ -34,15 +36,16 @@ open class CalendarItemLogicImpl(
 	private val calendarItemDAO: CalendarItemDAO,
 	private val agendaLogic: AgendaLogic,
 	protected val userDAO: UserDAO,
-	private val cardinalVersionConfig: CardinalVersionConfig,
 	exchangeDataMapLogic: ExchangeDataMapLogic,
 	sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	merger: Merger<CalendarItem>
 ) : EntityWithEncryptionMetadataLogic<CalendarItem, CalendarItemDAO>(
 		fixer,
+		securityAndValidationConfigurationProvider,
 		sessionLogic,
 		datastoreInstanceProvider,
 		exchangeDataMapLogic,
@@ -51,44 +54,32 @@ open class CalendarItemLogicImpl(
 	ConflictResolutionLogic<CalendarItem> by ConflictResolutionLogicImpl(calendarItemDAO, merger, datastoreInstanceProvider)
 {
 
-	override suspend fun shouldCheckIdValidity(): Boolean = !cardinalVersionConfig.useLegacyDataModelCompatibility()
+	override suspend fun fix(
+		doc: CalendarItem,
+		isCreate: Boolean,
+		configuration: LazySecurityAndValidationConfiguration,
+	): CalendarItem = fillHcpIdFromAgendaIfNecessary(
+		fixedCalendarItem = super.fix(doc, isCreate, configuration),
+		isCreate = isCreate,
+		agendaId = doc.agendaId,
+		configuration = configuration,
+		userDAO = userDAO,
+		getDatastoreInformation = { getInstanceAndGroup() },
+		getAgenda = { _, id -> agendaLogic.getAgenda(id) },
+	)
 
-	// TODO seems obsolete behaviour, will not work with scoped data owner
-	protected suspend fun fixHcpIdIfNecessary(
-		datastoreInformation: IDatastoreInformation,
-		fixedCalendarItem: CalendarItem,
-		agendaId: String?
-	): CalendarItem = if (fixedCalendarItem.hcpId == null && cardinalVersionConfig.useLegacyDataModelCompatibility()) {
-		fixedCalendarItem.copy(
-			hcpId =
-				agendaId?.let {
-					agendaLogic.getAgenda(it)?.userId?.let { uId ->
-						userDAO.getUserOnUserDb(datastoreInformation, uId, false).healthcarePartyId
-					}
-				},
-		)
-	} else {
-		fixedCalendarItem
-	}
-
-	override suspend fun createCalendarItem(calendarItem: CalendarItem) = fix(calendarItem, isCreate = true) { fixedCalendarItem ->
-		checkValidityForCreation(fixedCalendarItem)
-		val datastoreInformation = getInstanceAndGroup()
-		calendarItemDAO.create(
-			datastoreInformation,
-			fixHcpIdIfNecessary(datastoreInformation, fixedCalendarItem, calendarItem.agendaId)
-		)
-	}
+	override suspend fun createCalendarItem(calendarItem: CalendarItem): CalendarItem = createEntity(calendarItem)
 
 	override fun createCalendarItems(calendarItems: List<CalendarItem>) = flow {
 		val datastoreInformation = getInstanceAndGroup()
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
+		val fixConfiguration = LazySecurityAndValidationConfiguration.loaded(configuration)
 		emitAll(
 			calendarItemDAO.saveBulk(
 				datastoreInformation,
-				calendarItems.map { calendarItem ->
-					val fixedCalendarItem = fix(calendarItem, isCreate = true)
-					checkValidityForCreation(fixedCalendarItem)
-					fixHcpIdIfNecessary(datastoreInformation, fixedCalendarItem, calendarItem.agendaId)
+				// Checked before the fixes, which may need to read the agenda and its user
+				calendarItems.onEach { checkValidityForCreation(it, configuration) }.map { calendarItem ->
+					fix(calendarItem, isCreate = true, fixConfiguration)
 				}
 			).filterSuccessfulUpdates()
 		)
@@ -234,4 +225,40 @@ open class CalendarItemLogicImpl(
 	}
 
 	override fun getGenericDAO(): CalendarItemDAO = calendarItemDAO
+	companion object {
+		// TODO seems obsolete behaviour, will not work with scoped data owner
+		/**
+		 * On creation, fills the missing hcpId of a calendar item with the healthcare party of the user of its agenda,
+		 * if the [configuration] requires it. The configuration is loaded only if the hcpId is missing.
+		 * Public only to be shared with the logic that creates calendar items in other groups.
+		 *
+		 * @param fixedCalendarItem the calendar item after the generic fixes.
+		 * @param agendaId the id of the agenda of the calendar item before the fixes.
+		 * @param getDatastoreInformation gives the datastore of the group where the calendar item is created.
+		 * @param getAgenda gets an agenda by id from the datastore of the group where the calendar item is created.
+		 */
+		suspend fun fillHcpIdFromAgendaIfNecessary(
+			fixedCalendarItem: CalendarItem,
+			isCreate: Boolean,
+			agendaId: String?,
+			configuration: LazySecurityAndValidationConfiguration,
+			userDAO: UserDAO,
+			getDatastoreInformation: suspend () -> IDatastoreInformation,
+			getAgenda: suspend (datastoreInformation: IDatastoreInformation, agendaId: String) -> Agenda?,
+		): CalendarItem = if (
+			isCreate && fixedCalendarItem.hcpId == null && configuration.get().fillMissingCalendarItemHcpIdFromAgenda
+		) {
+			fixedCalendarItem.copy(
+				hcpId =
+					agendaId?.let {
+						val datastoreInformation = getDatastoreInformation()
+						getAgenda(datastoreInformation, it)?.userId?.let { uId ->
+							userDAO.getUserOnUserDb(datastoreInformation, uId, false).healthcarePartyId
+						}
+					},
+			)
+		} else {
+			fixedCalendarItem
+		}
+	}
 }

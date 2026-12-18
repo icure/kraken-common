@@ -25,6 +25,7 @@ import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.UserLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.constants.Users
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.datastore.IDatastoreInformation
@@ -62,10 +63,11 @@ open class UserLogicImpl(
 	protected val secretValidator: SecretValidator,
 	private val userEnhancer: UserEnhancer,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	private val globalUserUpdater: GlobalUserUpdater,
 	userMerger: Merger<User>,
 	private val secretsChangeValidator: SecretsChangeValidator,
-) : GenericLogicImpl<User, UserDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<User, UserDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<User> by ConflictResolutionLogicImpl(userDAO, userMerger, datastoreInstanceProvider),
 	UserLogic {
 	override suspend fun getUser(
@@ -150,7 +152,8 @@ open class UserLogicImpl(
 	}
 
 	override fun createEntities(entities: Collection<User>): Flow<EnhancedUser> = flow {
-		entities.forEach { checkValidityForCreation(it) }
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
+		entities.forEach { checkValidityForCreation(it, configuration) }
 		emitAll(
 			createOrModifyEntities(entities)
 		)

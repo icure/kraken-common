@@ -18,6 +18,7 @@ import org.taktik.icure.asynclogic.MaintenanceTaskLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
@@ -34,8 +35,10 @@ open class MaintenanceTaskLogicImpl(
 	exchangeDataMapLogic: ExchangeDataMapLogic,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 ) : EntityWithEncryptionMetadataLogic<MaintenanceTask, MaintenanceTaskDAO>(
 	fixer,
+	securityAndValidationConfigurationProvider,
 	sessionLogic,
 	datastoreInstanceProvider,
 	exchangeDataMapLogic,
