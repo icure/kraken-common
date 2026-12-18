@@ -22,6 +22,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import org.taktik.icure.RequireHashable
 import org.taktik.icure.dto.annotations.filtering.ActiveField
 import org.taktik.icure.dto.annotations.filtering.LegacyField
+import org.taktik.icure.dto.annotations.filtering.Omit
+import org.taktik.icure.dto.annotations.filtering.SerializationPolicy
+import org.taktik.icure.dto.annotations.filtering.Since
 
 /**
  * A lightweight reference to a code from a codification system, used as a stub in entities that reference codes
@@ -46,6 +49,12 @@ data class CodeStubDto(
 	@Deprecated("label shouldn't be included in code stub but only in full codes")
 	@LegacyField("An older version of cardinal used to automatically set label as empty map")
 	val label: Map<String, String>? = null, // ex: {en: Rheumatic Aortic Stenosis, fr: Sténose rhumatoïde de l'Aorte}
+	/** The id of the annotation this code is attached to, if any. */
+	@SerializationPolicy(
+		Since("2.0.0", Omit::class),
+		Since("2.19.0", ActiveField::class),
+	)
+	val annotationId: String? = null,
 ) : CodeIdentificationDto<String?> {
 
 	override fun normalizeIdentification(): CodeStubDto {
