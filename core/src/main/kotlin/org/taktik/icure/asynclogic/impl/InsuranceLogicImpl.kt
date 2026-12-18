@@ -10,6 +10,7 @@ import org.taktik.icure.asyncdao.InsuranceDAO
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.InsuranceLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.Insurance
@@ -22,9 +23,10 @@ open class InsuranceLogicImpl(
 	protected val insuranceDAO: InsuranceDAO,
 	private val datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	merger: Merger<Insurance>
-) : GenericLogicImpl<Insurance, InsuranceDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<Insurance, InsuranceDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<Insurance> by ConflictResolutionLogicImpl(insuranceDAO, merger, datastoreInstanceProvider),
 	InsuranceLogic {
 	override suspend fun getInstanceAndGroup() = datastoreInstanceProvider.getInstanceAndGroup()

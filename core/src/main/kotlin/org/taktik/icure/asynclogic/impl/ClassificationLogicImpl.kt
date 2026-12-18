@@ -13,6 +13,7 @@ import org.taktik.icure.asynclogic.ExchangeDataMapLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.Classification
 import org.taktik.icure.entities.embed.Delegation
@@ -25,9 +26,11 @@ open class ClassificationLogicImpl(
 	private val sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 ) : EntityWithEncryptionMetadataLogic<Classification, ClassificationDAO>(
 	fixer,
+	securityAndValidationConfigurationProvider,
 	sessionLogic,
 	datastoreInstanceProvider,
 	exchangeDataMapLogic,

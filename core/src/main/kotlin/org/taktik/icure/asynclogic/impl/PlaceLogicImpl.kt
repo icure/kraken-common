@@ -11,6 +11,7 @@ import org.taktik.icure.asyncdao.PlaceDAO
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.PlaceLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.Place
@@ -24,9 +25,10 @@ open class PlaceLogicImpl(
 	private val placeDAO: PlaceDAO,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	merger: Merger<Place>
-) : GenericLogicImpl<Place, PlaceDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<Place, PlaceDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<Place> by ConflictResolutionLogicImpl(placeDAO, merger, datastoreInstanceProvider),
 	PlaceLogic {
 	override suspend fun createPlace(place: Place) = fix(place, isCreate = true) { fixedPlace ->
