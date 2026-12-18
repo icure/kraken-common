@@ -1,6 +1,6 @@
 package org.taktik.icure.entities.base
 
-import org.taktik.icure.entities.security.AuthenticationToken
+import org.taktik.icure.entities.security.BaseAuthenticationToken
 import org.taktik.icure.mergers.annotations.MergeStrategyUse
 import java.time.Instant
 
@@ -38,5 +38,5 @@ interface BaseUser {
 		merge = "mergeAuthenticationTokens({{LEFT}}.{{PROP}}, {{RIGHT}}.{{PROP}})",
 		imports = ["org.taktik.icure.entities.User.Companion.mergeAuthenticationTokens"]
 	)
-	val authenticationTokens: Map<String, AuthenticationToken>
+	val authenticationTokens: Map<String, BaseAuthenticationToken>
 }

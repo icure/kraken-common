@@ -18,12 +18,16 @@ class InstantDeserializer : JsonDeserializer<Instant>() {
 		jp.currentToken.isNumeric -> jp.decimalValue
 		jp.currentToken.isScalarValue -> BigDecimal(jp.valueAsString)
 		else -> null
-	}?.let { getInstant(it) }
-
-	private fun getInstant(decVal: BigDecimal): Instant = Instant.ofEpochSecond(decVal.divide(_1000).toLong(), decVal.remainder(_1000).multiply(_1000000).toLong())
+	}?.let { fromEpochMillis(it) }
 
 	companion object {
 		private val _1000000 = BigDecimal.valueOf(1000000)
 		private val _1000 = BigDecimal.valueOf(1000)
+
+		/**
+		 * The instant at [epochMillis] milliseconds, as written by [InstantSerializer.toEpochMillis].
+		 */
+		fun fromEpochMillis(epochMillis: BigDecimal): Instant =
+			Instant.ofEpochSecond(epochMillis.divide(_1000).toLong(), epochMillis.remainder(_1000).multiply(_1000000).toLong())
 	}
 }

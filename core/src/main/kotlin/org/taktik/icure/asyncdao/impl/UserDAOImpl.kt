@@ -57,6 +57,13 @@ open class UserDAOImpl(
 	allIsSystemView = true
 ), UserDAO {
 
+	/**
+	 * Soft deletion revokes all the tokens of the user (ADR 12, decision 6), whatever the path deleting it. The password
+	 * is kept: undeleting the user brings it back, but never any token (see UserLogicImpl).
+	 */
+	override suspend fun beforeDelete(datastoreInformation: IDatastoreInformation, entity: User): User =
+		super.beforeDelete(datastoreInformation, entity).copy(authenticationTokens = emptyMap())
+
 	@SystemView
 	@View(
 		name = "by_username",

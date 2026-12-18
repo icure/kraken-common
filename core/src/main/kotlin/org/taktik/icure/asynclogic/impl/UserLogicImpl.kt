@@ -18,6 +18,8 @@ import org.taktik.couchdb.ViewQueryResultEvent
 import org.taktik.couchdb.entity.IdAndRev
 import org.taktik.couchdb.exception.DocumentNotFoundException
 import org.taktik.icure.asyncdao.UserDAO
+import org.taktik.icure.asyncdao.getEntitiesWithExpectedRev
+import org.taktik.icure.asyncdao.getEntityWithExpectedRev
 import org.taktik.icure.asyncdao.results.BulkSaveResult
 import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
@@ -37,16 +39,20 @@ import org.taktik.icure.exceptions.DuplicateUserException
 import org.taktik.icure.exceptions.DuplicateUserException.UniqueFieldType
 import org.taktik.icure.exceptions.NonRespectedUnicityException
 import org.taktik.icure.exceptions.NotFoundRequestException
+import org.taktik.icure.exceptions.SecretsChangeRefusedException
 import org.taktik.icure.mergers.Merger
 import org.taktik.icure.pagination.limitIncludingKey
 import org.taktik.icure.pagination.toPaginatedFlow
 import org.taktik.icure.security.credentials.SecretType
 import org.taktik.icure.security.credentials.SecretValidator
 import org.taktik.icure.security.user.GlobalUserUpdater
+import org.taktik.icure.security.user.SecretsChangeValidator
 import org.taktik.icure.security.user.UserEnhancer
 import org.taktik.icure.utils.bufferedChunks
 import org.taktik.icure.validation.aspect.Fixer
 import java.security.SecureRandom
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 open class UserLogicImpl(
@@ -58,6 +64,7 @@ open class UserLogicImpl(
 	fixer: Fixer,
 	private val globalUserUpdater: GlobalUserUpdater,
 	userMerger: Merger<User>,
+	private val secretsChangeValidator: SecretsChangeValidator,
 ) : GenericLogicImpl<User, UserDAO>(fixer, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<User> by ConflictResolutionLogicImpl(userDAO, userMerger, datastoreInstanceProvider),
 	UserLogic {
@@ -131,13 +138,15 @@ open class UserLogicImpl(
 	}
 
 	private suspend fun createOrModifyUser(user: User): EnhancedUser {
+		val now = secretsChangeInstant()
 		val created: User =
 			doCreateOrModifyUsers(
 				getInstanceAndGroup(),
 				listOf(user),
 				true,
+				now,
 			).single().entityOrThrow()
-		return userEnhancer.enhance(globalUserUpdater.tryUpdate(created), false)
+		return userEnhancer.enhance(globalUserUpdater.tryUpdate(created, now), false)
 	}
 
 	override fun createEntities(entities: Collection<User>): Flow<EnhancedUser> = flow {
@@ -178,6 +187,7 @@ open class UserLogicImpl(
 
 	private fun createOrModifyEntities(entities: Collection<User>): Flow<EnhancedUser> = flow {
 		ensureContactsAreUnique(entities)
+		val now = secretsChangeInstant()
 		emitAll(
 			userEnhancer.enhanceFlow(
 				globalUserUpdater.tryingUpdates(
@@ -185,7 +195,9 @@ open class UserLogicImpl(
 						getInstanceAndGroup(),
 						entities,
 						false,
+						now,
 					).filterSuccessfulUpdates(),
+					now,
 				),
 				includeMetadataFromGlobalUser = false,
 			),
@@ -200,11 +212,12 @@ open class UserLogicImpl(
 		useShortToken: Boolean,
 	): String {
 		val datastoreInformation = getInstanceAndGroup()
-		return doCreateToken(key, tokenValidity, token, useShortToken, datastoreInformation) {
+		val now = secretsChangeInstant()
+		return doCreateToken(key, tokenValidity, token, useShortToken, datastoreInformation, now) {
 			getUserByGenericIdentifier(userIdentifier)
 				?: throw DocumentNotFoundException("User $userIdentifier not found")
 		}.let {
-			globalUserUpdater.tryUpdate(it.first)
+			globalUserUpdater.tryUpdate(it.first, now)
 			it.second
 		}
 	}
@@ -212,14 +225,14 @@ open class UserLogicImpl(
 	override suspend fun disableUser(userId: String): User? = getUser(userId, false)?.let { user ->
 		val datastoreInformation = getInstanceAndGroup()
 		userDAO.save(datastoreInformation, user.copy(status = Users.Status.DISABLED)).also {
-			globalUserUpdater.tryUpdate(it)
+			globalUserUpdater.tryUpdate(it, secretsChangeInstant())
 		}
 	}
 
 	override suspend fun enableUser(userId: String): User? = getUser(userId, false)?.let { user ->
 		val datastoreInformation = getInstanceAndGroup()
 		userDAO.save(datastoreInformation, user.copy(status = Users.Status.ACTIVE)).also {
-			globalUserUpdater.tryUpdate(it)
+			globalUserUpdater.tryUpdate(it, secretsChangeInstant())
 		}
 	}
 
@@ -342,12 +355,23 @@ open class UserLogicImpl(
 	 * - To check that user with the specified login, email, or phone number does not exit yet.
 	 * - To remove all the system fields that do not belong to the user (roles, permissions, application tokens).
 	 * - To hash the password, if set.
+	 * - To remove tokens already past their end (never usable again).
+	 * - To revoke the tokens of users saved as deleted, and to refuse changes to the password or new tokens on users
+	 * already deleted (their tokens were revoked on deletion, so undeleting them never sets new credentials).
+	 * - To check that the secrets set respect the limits (ADR 12, decision 6), on creation as on modification.
 	 * - To create the user.
+	 *
+	 * @param throwOnRefusal what to do with a user that is refused (duplicate login, email or phone, change to the
+	 * secrets of a deleted user, limits on secrets): if true an exception is thrown (a [DuplicateUserException] or
+	 * [NonRespectedUnicityException] for duplicates, a [SecretsChangeRefusedException] for the limits), as for a single
+	 * user; otherwise the user is left out and the others are saved, as for batches.
+	 * @param now the instant of the change (see [secretsChangeInstant]), to give also to the [GlobalUserUpdater].
 	 */
 	protected fun doCreateOrModifyUsers(
 		datastoreInformation: IDatastoreInformation,
 		users: Collection<User>,
-		throwOnDuplicate: Boolean,
+		throwOnRefusal: Boolean,
+		now: Instant,
 	): Flow<BulkSaveResult<User>> = flow {
 		val existingUsers =
 			users
@@ -361,7 +385,7 @@ open class UserLogicImpl(
 		checkOrFilterDuplicates(
 			nonDuplicateUsers,
 			existingUsers,
-			throwOnDuplicate,
+			throwOnRefusal,
 			UniqueFieldType.Email,
 			{ it.email },
 			{ userDAO.findUsedEmails(datastoreInformation, it) },
@@ -369,7 +393,7 @@ open class UserLogicImpl(
 		checkOrFilterDuplicates(
 			nonDuplicateUsers,
 			existingUsers,
-			throwOnDuplicate,
+			throwOnRefusal,
 			UniqueFieldType.Phone,
 			{ it.login },
 			{ userDAO.findUsedPhones(datastoreInformation, it) },
@@ -379,7 +403,7 @@ open class UserLogicImpl(
 		checkOrFilterDuplicates(
 			nonDuplicateUsers,
 			existingUsers,
-			throwOnDuplicate,
+			throwOnRefusal,
 			UniqueFieldType.Login,
 			{ it.login },
 			{ userDAO.findUsedUsernames(datastoreInformation, it) },
@@ -394,9 +418,36 @@ open class UserLogicImpl(
 							email = user.email?.takeIf { it.isNotBlank() },
 							mobilePhone = user.mobilePhone?.takeIf { it.isNotBlank() },
 							applicationTokens = emptyMap(),
+							authenticationTokens = user.authenticationTokens.withoutExpiredAt(now),
 						).hashPasswordAndTokens(secretValidator::encodeAndValidateSecretsIfNotHashed),
 					isCreate = user.rev == null,
 				)
+			}.mapNotNull { user ->
+				// Prepared on the user as it will be saved, with its secrets hashed: existing hashes are kept as is, so
+				// only the secrets actually changed are counted.
+				val preparedSave = prepareSave(existingUsers[user.id], user)
+				if (preparedSave == null && throwOnRefusal) throw IllegalArgumentException(
+					"User ${user.id} is deleted: its password and tokens can't be changed, except to remove tokens"
+				)
+				preparedSave
+			}.let { preparedSaves ->
+				// A single call for all the users, so that the validator can fetch what it needs at once
+				val results = if (preparedSaves.isEmpty()) emptyList() else secretsChangeValidator.isValidChanges(
+					datastoreInformation,
+					preparedSaves.map { it.secretsChanges },
+					now,
+				)
+				check(results.size == preparedSaves.size) { "Expected one validation result per user" }
+				preparedSaves.zip(results).mapNotNull { (preparedSave, result) ->
+					val userToSave = preparedSave.userToSave
+					val failure = result.failureOrNull
+					if (failure != null) {
+						if (throwOnRefusal) throw SecretsChangeRefusedException(failure, userToSave.id)
+						null
+					} else {
+						userToSave
+					}
+				}
 			}.takeIf { it.isNotEmpty() }
 			?.also {
 				emitAll(userDAO.saveBulk(datastoreInformation, it))
@@ -481,6 +532,8 @@ open class UserLogicImpl(
 	 * @param useShortToken whether to use a short token (6 digits) or a long token. A short token duration cannot
 	 * exceed 600 seconds.
 	 * @param datastoreInformation an [IDatastoreInformation] that specifies where to save the user.
+	 * @param now the instant of the change (see [secretsChangeInstant]), to give also to the [GlobalUserUpdater]: the
+	 * new token is created at this instant.
 	 * @param getUser a suspend function that will return the [User] to update.
 	 * @return the generated token.
 	 */
@@ -490,9 +543,11 @@ open class UserLogicImpl(
 		token: String?,
 		useShortToken: Boolean,
 		datastoreInformation: IDatastoreInformation,
+		now: Instant,
 		getUser: suspend () -> User,
 	): Pair<User, String> {
 		val user = getUser()
+		require(user.deletionDate == null) { "User ${user.id} is deleted: it can't get new tokens" }
 
 		val authenticationToken =
 			token ?: (
@@ -509,45 +564,175 @@ open class UserLogicImpl(
 			else
 				tokenValidity
 
-		return Pair(
-			userDAO.save(
-				datastoreInformation,
-				user.copy(
-					authenticationTokens =
-					user.authenticationTokens +
-						(
-							key to
-								AuthenticationToken(
-									secretValidator.encodeAndValidateSecret(
-										secret = authenticationToken,
-										secretType = if (tokenValidityWithinBounds in 1..AuthenticationToken.MAX_SHORT_LIVING_TOKEN_VALIDITY) {
-											SecretType.SHORT_TOKEN
-										} else {
-											SecretType.LONG_TOKEN
-										},
-									),
-									validity = tokenValidityWithinBounds,
-								)
+		val updatedUser = user.copy(
+			authenticationTokens =
+			user.authenticationTokens.withoutExpiredAt(now) +
+				(
+					key to
+						AuthenticationToken(
+							secretValidator.encodeAndValidateSecret(
+								secret = authenticationToken,
+								secretType = if (tokenValidityWithinBounds in 1..AuthenticationToken.MAX_SHORT_LIVING_TOKEN_VALIDITY) {
+									SecretType.SHORT_TOKEN
+								} else {
+									SecretType.LONG_TOKEN
+								},
 							),
-				),
-			),
+							creationTime = now,
+							validity = tokenValidityWithinBounds,
+						)
+					),
+		)
+		secretsChangeValidator.isValidChanges(datastoreInformation, user, updatedUser, now).failureOrNull?.let {
+			throw SecretsChangeRefusedException(it, user.id)
+		}
+		return Pair(
+			userDAO.save(datastoreInformation, updatedUser),
 			authenticationToken,
 		)
 	}
 
-	override fun deleteEntities(identifiers: Collection<IdAndRev>): Flow<User> = globalUserUpdater.tryingUpdates(super.deleteEntities(identifiers))
+	/**
+	 * The instant at which a change to users takes effect: the same instant is used to validate changes to secrets and
+	 * given to the [GlobalUserUpdater], so that it applies what was accepted without delay. Truncated to the
+	 * millisecond, the precision at which activations of secrets are recorded, so that a token created at this instant
+	 * is accepted with its creation time unchanged.
+	 */
+	protected fun secretsChangeInstant(): Instant = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+
+	/**
+	 * Without the tokens already past their end, which can never be used again: removed whenever a user is saved, so
+	 * they don't pile up. Pending tokens (activation in the future) are kept: they are not expired.
+	 */
+	private fun Map<String, AuthenticationToken>.withoutExpiredAt(now: Instant): Map<String, AuthenticationToken> =
+		filterValues { !it.isExpiredAt(now) }
+
+	/**
+	 * A user ready to be saved, and the changes to its secrets to validate before saving it.
+	 */
+	private data class PreparedUserSave(
+		val userToSave: User,
+		val secretsChanges: SecretsChangeValidator.SecretsChanges,
+	)
+
+	/**
+	 * Prepares saving [requestedUser] over [existingUser] (null on creation), applying the rules on the secrets of
+	 * deleted users (ADR 12, decision 6):
+	 * - A deleted user holds no token: saved as deleted, or saved while deleted (whether it stays deleted or is
+	 * undeleted), its tokens are revoked. Tokens are revoked on deletion, but a deleted user can still hold some if it
+	 * was deleted before this rule, or if they were written directly in the database while it was deleted: undeleting
+	 * never brings them back.
+	 * - The password and tokens of a deleted user can't be set: only removing tokens is allowed.
+	 * - Undeleting brings back the password the user already had, which counts as setting the password: kraken-cloud
+	 * treats the undeletion of a user with a password as a new password, which takes a slot in the window. Counting it
+	 * here refuses the undeletion when the window is full, instead of an undeletion that succeeds with a password usable
+	 * only later.
+	 *
+	 * Shared by modifications (which may also delete or undelete the user) and undeletions.
+	 *
+	 * @return the user to save and the changes to validate, or null if refused because it sets secrets of a deleted user.
+	 */
+	private fun prepareSave(existingUser: User?, requestedUser: User): PreparedUserSave? {
+		if (existingUser?.deletionDate != null) {
+			if (setsSecrets(existingUser, requestedUser)) return null
+			val userToSave = requestedUser.copy(authenticationTokens = emptyMap())
+			return PreparedUserSave(
+				userToSave = userToSave,
+				secretsChanges = SecretsChangeValidator.SecretsChanges.between(
+					if (userToSave.deletionDate == null) existingUser.copy(passwordHash = null) else existingUser,
+					userToSave,
+				),
+			)
+		}
+		val userToSave = if (requestedUser.deletionDate != null) requestedUser.copy(authenticationTokens = emptyMap()) else requestedUser
+		return PreparedUserSave(userToSave, SecretsChangeValidator.SecretsChanges.between(existingUser, userToSave))
+	}
+
+	/**
+	 * Prepares the undeletion of the deleted [user], see [prepareSave].
+	 */
+	private fun prepareUndeletion(user: User): PreparedUserSave =
+		checkNotNull(prepareSave(user, user.copy(deletionDate = null))) { "Undeleting doesn't set secrets" }
+
+	/**
+	 * Whether [updatedUser] changes the password of [existingUser] (setting, changing or removing it) or adds or
+	 * changes a token. Only removing tokens doesn't set secrets.
+	 */
+	private fun setsSecrets(existingUser: User, updatedUser: User): Boolean =
+		SecretsChangeValidator.identifyPasswordChange(existingUser.passwordHash, updatedUser.passwordHash).isChange ||
+			SecretsChangeValidator.identifyTokenChanges(existingUser.authenticationTokens, updatedUser.authenticationTokens).createsTokens.isNotEmpty()
+
+	override fun deleteEntities(identifiers: Collection<IdAndRev>): Flow<User> =
+		globalUserUpdater.tryingUpdates(super.deleteEntities(identifiers), secretsChangeInstant())
 
 	override suspend fun undeleteEntity(
 		id: String,
 		rev: String?,
-	): User = globalUserUpdater.tryUpdate(super.undeleteEntity(id, rev))
+	): User {
+		val datastoreInformation = getInstanceAndGroup()
+		val now = secretsChangeInstant()
+		return globalUserUpdater.tryUpdate(
+			doUndeleteUser(datastoreInformation, userDAO.getEntityWithExpectedRev(datastoreInformation, id, rev), now),
+			now,
+		)
+	}
 
-	override fun undeleteEntities(identifiers: Collection<IdAndRev>): Flow<User> = globalUserUpdater.tryingUpdates(super.undeleteEntities(identifiers))
+	override fun undeleteEntities(identifiers: Collection<IdAndRev>): Flow<User> = flow {
+		val now = secretsChangeInstant()
+		emitAll(
+			globalUserUpdater.tryingUpdates(
+				flow {
+					val datastoreInformation = getInstanceAndGroup()
+					emitAll(doUndeleteUsers(datastoreInformation, userDAO.getEntitiesWithExpectedRev(datastoreInformation, identifiers), now))
+				},
+				now,
+			)
+		)
+	}
+
+	/**
+	 * Undeletes [user], revoking any token it still holds, or throws a [SecretsChangeRefusedException] if this would
+	 * exceed the limits on secrets (see [prepareSave]).
+	 */
+	protected suspend fun doUndeleteUser(datastoreInformation: IDatastoreInformation, user: User, now: Instant): User {
+		if (user.deletionDate == null) return userDAO.unRemove(datastoreInformation, user)
+		val preparedUndeletion = prepareUndeletion(user)
+		secretsChangeValidator.isValidChanges(datastoreInformation, preparedUndeletion.secretsChanges, now).failureOrNull?.let {
+			throw SecretsChangeRefusedException(it, user.id)
+		}
+		return userDAO.unRemove(datastoreInformation, preparedUndeletion.userToSave)
+	}
+
+	/**
+	 * Undeletes [users], revoking any token they still hold, and leaving out those that would exceed the limits on
+	 * secrets (see [prepareSave]).
+	 */
+	protected fun doUndeleteUsers(
+		datastoreInformation: IDatastoreInformation,
+		users: Collection<User>,
+		now: Instant,
+	): Flow<User> = flow {
+		val (deletedUsers, notDeletedUsers) = users.partition { it.deletionDate != null }
+		val preparedUndeletions = deletedUsers.map { prepareUndeletion(it) }
+		// A single call for all the users, so that the validator can fetch what it needs at once
+		val results = if (preparedUndeletions.isEmpty()) emptyList() else secretsChangeValidator.isValidChanges(
+			datastoreInformation,
+			preparedUndeletions.map { it.secretsChanges },
+			now,
+		)
+		check(results.size == preparedUndeletions.size) { "Expected one validation result per user" }
+		val validUsers = notDeletedUsers + preparedUndeletions.zip(results).mapNotNull { (preparedUndeletion, result) ->
+			preparedUndeletion.userToSave.takeIf { result.failureOrNull == null }
+		}
+		if (validUsers.isNotEmpty()) {
+			emitAll(userDAO.unRemove(datastoreInformation, validUsers).filterSuccessfulUpdates())
+		}
+	}
 
 	override suspend fun deleteEntity(
 		id: String,
 		rev: String?,
-	): User = globalUserUpdater.tryUpdate(super.deleteEntity(id, rev))
+	): User = globalUserUpdater.tryUpdate(super.deleteEntity(id, rev), secretsChangeInstant())
 
 	override suspend fun purgeEntity(
 		id: String,

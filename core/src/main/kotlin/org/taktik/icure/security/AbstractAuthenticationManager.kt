@@ -242,13 +242,15 @@ abstract class AbstractAuthenticationManager<
 	private fun doesUserContainsToken(
 		u: BaseUser,
 		appToken: String,
-	) =
-		u.authenticationTokens.values
+	): ContainsTokenResult {
+		val now = Instant.now()
+		return u.authenticationTokens.values
 			.asSequence()
-			.filter { authToken -> !authToken.isInactive() && authToken.deletionDate == null }
+			.filter { authToken -> !authToken.isInactiveAt(now) && authToken.deletionDate == null }
 			.firstOrNull { authToken -> passwordEncoder.matches(appToken, authToken.token) }
 			?.let { authToken -> ContainsTokenResult(true, authToken.isShortLived) }
 			?: ContainsTokenResult(containsToken = false, isShortLivedToken = false)
+	}
 
 	// returns null if the password does not end with |potentialToken
 	private fun splitInlineVerificationCode(password: String) = password

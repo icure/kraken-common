@@ -22,7 +22,7 @@ import java.time.Instant
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class AuthenticationToken(
-	val token: String,
+	override val token: String,
 
 	@param:JsonSerialize(using = InstantSerializer::class)
 	@param:JsonInclude(JsonInclude.Include.NON_NULL)
@@ -31,9 +31,10 @@ data class AuthenticationToken(
 
 	val validity: Long = 3600,
 
-	val deletionDate: Long? = null,
+	override val deletionDate: Long? = null,
 ) : Cloneable,
-	Serializable {
+	Serializable,
+	BaseAuthenticationToken {
 	companion object {
 		const val LONG_LIVING_TOKEN_VALIDITY = -1L
 		const val MAX_SHORT_LIVING_TOKEN_VALIDITY = (10 * 60L) // 10 minutes
@@ -52,9 +53,9 @@ data class AuthenticationToken(
 	 */
 	@JsonIgnore
 	fun isInactive(): Boolean = isInactiveAt(Instant.now())
-	fun isInactiveAt(instant: Instant): Boolean =
+	override fun isInactiveAt(instant: Instant): Boolean =
 		instant < creationTime || isExpiredAt(instant)
 
 	@get:JsonIgnore
-	val isShortLived: Boolean get() = validity in 1..MAX_SHORT_LIVING_TOKEN_VALIDITY
+	override val isShortLived: Boolean get() = validity in 1..MAX_SHORT_LIVING_TOKEN_VALIDITY
 }

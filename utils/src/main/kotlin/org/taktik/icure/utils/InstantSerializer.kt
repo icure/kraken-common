@@ -14,18 +14,22 @@ import java.time.Instant
 class InstantSerializer : JsonSerializer<Instant?>() {
 	@Throws(IOException::class)
 	override fun serialize(value: Instant?, jgen: JsonGenerator, provider: SerializerProvider) {
-		jgen.writeNumber(getBigDecimal(value))
+		jgen.writeNumber(toEpochMillis(value!!))
 	}
-
-	protected fun getBigDecimal(value: Instant?): BigDecimal = BigDecimal.valueOf(1000L * value!!.epochSecond).add(
-		BigDecimal.valueOf(value.nano.toLong()).divide(
-			_1000000,
-		).setScale(0, RoundingMode.HALF_UP),
-	)
 
 	override fun isEmpty(value: Instant?): Boolean = value == null
 
 	companion object {
 		private val _1000000 = BigDecimal.valueOf(1000000)
+
+		/**
+		 * [value] in epoch milliseconds, as stored: rounded to the millisecond. Read back by
+		 * [InstantDeserializer.fromEpochMillis].
+		 */
+		fun toEpochMillis(value: Instant): BigDecimal = BigDecimal.valueOf(1000L * value.epochSecond).add(
+			BigDecimal.valueOf(value.nano.toLong()).divide(
+				_1000000,
+			).setScale(0, RoundingMode.HALF_UP),
+		)
 	}
 }
