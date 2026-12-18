@@ -22,8 +22,8 @@ interface CalendarItemService :
 	EntityWithSecureDelegationsService<CalendarItem>,
 	EntityWithConflictResolutionService<CalendarItem>,
 	EntityWithFilterService<CalendarItem> {
-	suspend fun createCalendarItem(calendarItem: CalendarItem): CalendarItem
-	fun createCalendarItems(calendarItems: List<CalendarItem>): Flow<CalendarItem>
+	suspend fun createCalendarItem(calendarItem: CalendarItem, notify: Set<String> = emptySet()): CalendarItem
+	fun createCalendarItems(calendarItems: List<CalendarItem>, notify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	/**
 	 * Marks a batch of entities as deleted.
@@ -36,7 +36,7 @@ interface CalendarItemService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [CalendarItem].
 	 */
-	fun deleteCalendarItems(ids: List<IdAndRev>): Flow<CalendarItem>
+	fun deleteCalendarItems(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	/**
 	 * Marks an entity as deleted.
@@ -49,7 +49,7 @@ interface CalendarItemService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteCalendarItem(id: String, rev: String?): CalendarItem
+	suspend fun deleteCalendarItem(id: String, rev: String?, notify: Set<String> = emptySet()): CalendarItem
 
 	/**
 	 * Deletes an entity.
@@ -72,8 +72,8 @@ interface CalendarItemService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteCalendarItem(id: String, rev: String): CalendarItem
-	fun undeleteCalendarItems(ids: List<IdAndRev>): Flow<CalendarItem>
+	suspend fun undeleteCalendarItem(id: String, rev: String, notify: Set<String> = emptySet()): CalendarItem
+	fun undeleteCalendarItems(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	suspend fun getCalendarItem(calendarItemId: String): CalendarItem?
 	fun getCalendarItemByPeriodAndHcPartyId(startDate: Long, endDate: Long, hcPartyId: String): Flow<CalendarItem>
@@ -116,7 +116,7 @@ interface CalendarItemService :
 	fun findCalendarItemIdsByDataOwnerPatientStartTime(dataOwnerId: String, secretForeignKeys: Set<String>, startDate: Long?, endDate: Long?, descending: Boolean): Flow<String>
 	fun listCalendarItemsByHCPartyAndSecretPatientKeys(hcPartyId: String, secretPatientKeys: List<String>): Flow<CalendarItem>
 
-	suspend fun modifyCalendarItem(calendarItem: CalendarItem): CalendarItem
+	suspend fun modifyCalendarItem(calendarItem: CalendarItem, notify: Set<String> = emptySet()): CalendarItem
 
 	/**
 	 * Retrieves all [CalendarItem]s in a group in a format for pagination.
@@ -168,7 +168,7 @@ interface CalendarItemService :
 	 * @param entities a [Collection] of updated [CalendarItem].
 	 * @return a [Flow] containing all the [CalendarItem]s successfully updated.
 	 */
-	fun modifyCalendarItems(entities: Collection<CalendarItem>): Flow<CalendarItem>
+	fun modifyCalendarItems(entities: Collection<CalendarItem>, notify: Map<String, Set<String>> = emptyMap()): Flow<CalendarItem>
 
 	fun findCalendarItemsByHCPartyAndSecretPatientKeys(
 		hcPartyId: String,
