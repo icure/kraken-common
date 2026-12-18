@@ -197,4 +197,34 @@ class CardinalVersionedSerializationTest : StringSpec({
 			it.has("codes") shouldBe true
 		}
 	}
+
+	"CodeStubDto annotationId is filtered out strictly before 2.19.0, in both regimes, also when nested in another DTO" {
+		val tag = CodeStubDto(id = "CD|tag|1", type = "CD", code = "tag", version = "1", annotationId = "annotation")
+		val healthElement = HealthElementDto(id = "he", tags = setOf(tag))
+		fun JsonNode.tag(): JsonNode = this["tags"][0]
+
+		mapperFor(version = null).toTree(healthElement).tag()["annotationId"].asText() shouldBe "annotation"
+		listOf("2.0.0", "2.17.0", "2.18.0", "2.18.10").forEach { version ->
+			listOf(false, true).forEach { includingLegacyFields ->
+				mapperFor(version, includingLegacyFields).toTree(healthElement).tag().let {
+					it.has("annotationId") shouldBe false
+					// The other fields of the stub are still serialized
+					it["id"].asText() shouldBe "CD|tag|1"
+				}
+			}
+		}
+		listOf("2.19.0", "3.0.0").forEach { version ->
+			listOf(false, true).forEach { includingLegacyFields ->
+				mapperFor(version, includingLegacyFields).toTree(healthElement).tag()["annotationId"].asText() shouldBe "annotation"
+			}
+		}
+	}
+
+	"CodeStubDto label stays a legacy field from 2.19.0" {
+		val tag = CodeStubDto(id = "CD|tag|1", label = mapOf("en" to "Tag"))
+		listOf("2.18.0", "2.19.0").forEach { version ->
+			mapperFor(version, includingLegacyFields = false).toTree(tag).has("label") shouldBe false
+			mapperFor(version, includingLegacyFields = true).toTree(tag)["label"]["en"].asText() shouldBe "Tag"
+		}
+	}
 })

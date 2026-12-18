@@ -34,6 +34,7 @@ abstract class CodeStubV2Mapper {
 			context = it.context,
 			contextLabel = it.contextLabel,
 			label = it.label,
+			annotationId = it.annotationId,
 		)
 	}
 
@@ -46,6 +47,7 @@ abstract class CodeStubV2Mapper {
 			context = it.context,
 			contextLabel = it.contextLabel,
 			label = it.label,
+			annotationId = it.annotationId,
 		)
 	}
 	abstract fun map(codeStub: CodeStub): CodeStubDto
