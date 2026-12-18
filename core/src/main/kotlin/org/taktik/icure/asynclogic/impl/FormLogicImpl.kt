@@ -14,6 +14,7 @@ import org.taktik.icure.asynclogic.FormLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.Form
 import org.taktik.icure.entities.embed.Delegation
@@ -27,9 +28,10 @@ open class FormLogicImpl(
 	sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	formMerger: Merger<Form>,
-) : EntityWithEncryptionMetadataLogic<Form, FormDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Form, FormDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ConflictResolutionLogic<Form> by ConflictResolutionLogicImpl(formDAO, formMerger, datastoreInstanceProvider),
 	FormLogic {
 	override suspend fun getForm(id: String) = getEntity(id)

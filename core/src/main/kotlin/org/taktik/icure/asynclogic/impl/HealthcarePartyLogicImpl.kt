@@ -16,6 +16,7 @@ import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.HealthcarePartyLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
 import org.taktik.icure.entities.HealthcareParty
@@ -31,8 +32,9 @@ open class HealthcarePartyLogicImpl(
 	private val healthcarePartyDAO: HealthcarePartyDAO,
 	datastoreInstanceProvider: org.taktik.icure.datastore.DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	merger: Merger<HealthcareParty>
-) : GenericLogicImpl<HealthcareParty, HealthcarePartyDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<HealthcareParty, HealthcarePartyDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<HealthcareParty> by ConflictResolutionLogicImpl(healthcarePartyDAO, merger, datastoreInstanceProvider),
 	HealthcarePartyLogic {
 	override fun getGenericDAO(): HealthcarePartyDAO = healthcarePartyDAO
@@ -98,10 +100,13 @@ open class HealthcarePartyLogicImpl(
 	}
 
 	override fun createHealthcareParties(healthcareParties: List<HealthcareParty>) = flow {
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
 		emitAll(
 			healthcarePartyDAO.saveBulk(
 				datastoreInformation = getInstanceAndGroup(),
-				entities = validateHealthcareParties(healthcareParties.map { fix(it, isCreate = true) }.onEach { checkValidityForCreation(it) }),
+				entities = validateHealthcareParties(
+					healthcareParties.map { fix(it, isCreate = true) }.onEach { checkValidityForCreation(it, configuration) }
+				),
 			).filterSuccessfulUpdates()
 		)
 	}

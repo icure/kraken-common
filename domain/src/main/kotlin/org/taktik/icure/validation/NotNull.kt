@@ -17,7 +17,6 @@ annotation class NotNull(
 	val payload: Array<KClass<out Payload>> = [],
 	val autoFix: AutoFix = AutoFix.NOFIX,
 	val applyOnModify: Boolean = true,
-	val doNotApplyOnCardinalModel: Boolean = false, // If true, it will not applied when the cardinal model header is present
 ) {
 
 	/**
