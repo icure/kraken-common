@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toSet
 import org.taktik.couchdb.TotalCount
 import org.taktik.couchdb.ViewQueryResultEvent
@@ -19,6 +18,7 @@ import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.CustomFilteringLogic
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
@@ -37,9 +37,11 @@ open class RelatedPersonLogicImpl(
 	exchangeDataMapLogic: ExchangeDataMapLogic,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	relatedPersonMerger: Merger<RelatedPerson>,
 ) : EntityWithEncryptionMetadataLogic<RelatedPerson, RelatedPersonDAO>(
 	fixer = fixer,
+	securityAndValidationConfigurationProvider = securityAndValidationConfigurationProvider,
 	sessionLogic = sessionLogic,
 	datastoreInstanceProvider = datastoreInstanceProvider,
 	exchangeDataMapLogic = exchangeDataMapLogic,
@@ -55,12 +57,6 @@ open class RelatedPersonLogicImpl(
 	): RelatedPerson = entity.copy(securityMetadata = updatedMetadata)
 
 	override fun getGenericDAO(): RelatedPersonDAO = relatedPersonDAO
-
-	override fun createEntities(entities: Flow<RelatedPerson>): Flow<RelatedPerson> = super.createEntities(
-		entities.map { relatedPerson ->
-			fix(relatedPerson, isCreate = true)
-		},
-	)
 
 	override suspend fun getRelatedPerson(relatedPersonId: String): RelatedPerson? = getEntity(relatedPersonId)
 

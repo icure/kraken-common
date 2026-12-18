@@ -108,7 +108,9 @@ data class HealthElement(
 	override val endOfLife: Long? = null,
 	@param:JsonProperty("deleted") override val deletionDate: Long? = null,
 
-	@field:NotNull(autoFix = AutoFix.UUID, doNotApplyOnCardinalModel = true) val healthElementId: String? = null, // Several versions of the same healthcare element share the same healthElementId while having different ids
+	// Several versions of the same healthcare element share the same healthElementId while having different ids.
+	// Filled automatically if missing only if SecurityAndValidationConfiguration.fillMissingHealthElementId is true.
+	val healthElementId: String? = null,
 	// Usually one of the following is used (either valueDate or openingDate and closingDate)
 	@MergeStrategyMin
 	@field:NotNull(autoFix = AutoFix.FUZZYNOW)

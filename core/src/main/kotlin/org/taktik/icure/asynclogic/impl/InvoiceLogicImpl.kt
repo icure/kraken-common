@@ -26,6 +26,7 @@ import org.taktik.icure.asynclogic.UserLogic
 import org.taktik.icure.asynclogic.base.CustomFilteringLogic
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
@@ -65,8 +66,9 @@ open class InvoiceLogicImpl(
 	exchangeDataMapLogic: ExchangeDataMapLogic,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	invoiceMerger: Merger<Invoice>,
-) : EntityWithEncryptionMetadataLogic<Invoice, InvoiceDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Invoice, InvoiceDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ConflictResolutionLogic<Invoice> by ConflictResolutionLogicImpl(invoiceDAO, invoiceMerger, datastoreInstanceProvider),
 	CustomFilteringLogic by CustomFilteringLogicImpl(dao = invoiceDAO, datastoreInstanceProvider = datastoreInstanceProvider),
 	InvoiceLogic

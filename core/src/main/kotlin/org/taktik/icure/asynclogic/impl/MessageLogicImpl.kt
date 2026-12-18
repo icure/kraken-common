@@ -18,6 +18,7 @@ import org.taktik.icure.asynclogic.UserLogic
 import org.taktik.icure.asynclogic.base.CustomFilteringLogic
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.EnhancedUser
@@ -40,8 +41,9 @@ open class MessageLogicImpl(
 	filters: Filters,
 	private val userLogic: UserLogic,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	messageMerger: Merger<Message>,
-) : EntityWithEncryptionMetadataLogic<Message, MessageDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Message, MessageDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ConflictResolutionLogic<Message> by ConflictResolutionLogicImpl(messageDAO, messageMerger, datastoreInstanceProvider),
 	CustomFilteringLogic by CustomFilteringLogicImpl(dao = messageDAO, datastoreInstanceProvider = datastoreInstanceProvider),
 	MessageLogic

@@ -20,8 +20,10 @@ import org.taktik.icure.asyncdao.results.entityOrNull
 import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.EntityPersister
 import org.taktik.icure.asynclogic.base.AutoFixableLogic
+import org.taktik.icure.asynclogic.base.LazySecurityAndValidationConfiguration
 import org.taktik.icure.asynclogic.base.ProxyDatastoreProvider
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.db.PaginationOffset
@@ -31,24 +33,32 @@ import org.taktik.icure.validation.aspect.Fixer
 
 abstract class GenericLogicImpl<E : Revisionable<String>, D : GenericDAO<E>>(
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	private val datastoreInstanceProvider: DatastoreInstanceProvider,
 	protected val filters: Filters,
-) : AutoFixableLogic<E>(fixer),
+) : AutoFixableLogic<E>(fixer, securityAndValidationConfigurationProvider),
 	EntityPersister<E>,
 	ProxyDatastoreProvider
 {
 	override suspend fun getInstanceAndGroup(): IDatastoreInformation = datastoreInstanceProvider.getInstanceAndGroup()
 
-	override suspend fun createEntity(entity: E): E = fix(entity, isCreate = true) { fixedEntity ->
-		checkValidityForCreation(fixedEntity)
-		getGenericDAO().create(getInstanceAndGroup(), fixedEntity)
+	override suspend fun createEntity(entity: E): E {
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
+		// Checked before the fix, which may need to read other entities
+		checkValidityForCreation(entity, configuration)
+		return getGenericDAO().create(
+			getInstanceAndGroup(),
+			fix(entity, isCreate = true, LazySecurityAndValidationConfiguration.loaded(configuration))
+		)
 	}
 
 	override fun createEntities(entities: Collection<E>): Flow<E> = flow {
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
+		val fixConfiguration = LazySecurityAndValidationConfiguration.loaded(configuration)
 		emitAll(
 			getGenericDAO().createBulk(
 				getInstanceAndGroup(),
-				entities.onEach { checkValidityForCreation(it) }.map { fix(it, isCreate = true) }
+				entities.onEach { checkValidityForCreation(it, configuration) }.map { fix(it, isCreate = true, fixConfiguration) }
 			).filterSuccessfulUpdates())
 	}
 
@@ -65,6 +75,7 @@ abstract class GenericLogicImpl<E : Revisionable<String>, D : GenericDAO<E>>(
 	}
 
 	override fun modifyEntities(entities: Collection<E>): Flow<E> = flow {
+		val configuration = lazyCurrentConfiguration()
 		emitAll(
 			getGenericDAO()
 				.saveBulk(
@@ -72,7 +83,7 @@ abstract class GenericLogicImpl<E : Revisionable<String>, D : GenericDAO<E>>(
 					entities = entities.onEach {
 						checkValidityForModification(it)
 					}.map {
-						fix(it, isCreate = false)
+						fix(it, isCreate = false, configuration)
 					},
 				).filterSuccessfulUpdates(),
 		)

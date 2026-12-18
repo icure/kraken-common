@@ -10,6 +10,7 @@ import org.taktik.icure.asyncdao.DeviceDAO
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.DeviceLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
@@ -24,8 +25,9 @@ open class DeviceLogicImpl(
 	private val deviceDAO: DeviceDAO,
 	filters: Filters,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	merger: Merger<Device>
-) : GenericLogicImpl<Device, DeviceDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<Device, DeviceDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<Device> by ConflictResolutionLogicImpl(deviceDAO, merger, datastoreInstanceProvider),
 	DeviceLogic {
 	/**

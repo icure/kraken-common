@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service
 import org.taktik.icure.asyncdao.FrontEndMigrationDAO
 import org.taktik.icure.asynclogic.FrontEndMigrationLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.entities.FrontEndMigration
 import org.taktik.icure.validation.aspect.Fixer
 
@@ -21,8 +22,9 @@ class FrontEndMigrationLogicImpl(
 	private val frontEndMigrationDAO: FrontEndMigrationDAO,
 	datastoreInstanceProvider: org.taktik.icure.datastore.DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<FrontEndMigration, FrontEndMigrationDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<FrontEndMigration, FrontEndMigrationDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	FrontEndMigrationLogic {
 	override suspend fun createFrontEndMigration(frontEndMigration: FrontEndMigration): FrontEndMigration {
 		val datastoreInformation = getInstanceAndGroup()

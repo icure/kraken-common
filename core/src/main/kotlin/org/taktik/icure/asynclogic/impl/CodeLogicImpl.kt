@@ -32,7 +32,8 @@ import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.CodeLogic
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
-import org.taktik.icure.config.CardinalVersionConfig
+import org.taktik.icure.config.SecurityAndValidationConfiguration
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
@@ -56,12 +57,12 @@ import javax.xml.parsers.SAXParserFactory
 
 open class CodeLogicImpl(
 	protected val codeDAO: CodeDAO,
-	protected val cardinalVersionConfig: CardinalVersionConfig,
 	filters: Filters,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	codeMerger: Merger<Code>
-) : GenericLogicImpl<Code, CodeDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<Code, CodeDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<Code> by ConflictResolutionLogicImpl(codeDAO, codeMerger, datastoreInstanceProvider),
 	CodeLogic {
 
@@ -82,8 +83,6 @@ open class CodeLogicImpl(
 				.build(),
 		)
 	}
-
-	override suspend fun shouldCheckIdValidity(): Boolean = !cardinalVersionConfig.getMappingContextForCurrentUser().useLegacyDataModelCompatibility()
 
 	override fun getTagTypeCandidates(): List<String> = listOf("CD-ITEM", "CD-PARAMETER", "CD-CAREPATH", "CD-SEVERITY", "CD-URGENCY", "CD-GYNECOLOGY")
 
@@ -106,7 +105,7 @@ open class CodeLogicImpl(
 	}
 
 	override suspend fun create(code: Code) = fix(code, isCreate = true) { fixedCode ->
-		validateForCreation(listOf(fixedCode))
+		validateForCreation(listOf(fixedCode), securityAndValidationConfigurationProvider.getCurrentConfiguration())
 
 		val datastoreInformation = getInstanceAndGroup()
 		codeDAO.create(
@@ -127,17 +126,24 @@ open class CodeLogicImpl(
 		}
 	}
 
-	protected suspend fun validateForCreation(batch: List<Code>) = batch.onEach {
-		checkValidityForCreation(it)
+	/**
+	 * @param configuration the configuration of the group where the codes are created.
+	 */
+	protected fun validateForCreation(batch: List<Code>, configuration: SecurityAndValidationConfiguration) = batch.onEach {
+		checkValidityForCreation(it, configuration)
 		validateIdFields(it)
 	}
 
 	// Do we need fix? No annotations on code
 	override fun create(codes: List<Code>) = flow {
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
 		emitAll(
 			codeDAO.createBulk(
 				getInstanceAndGroup(),
-				validateForCreation(codes.onEach { checkValidityForCreation(it) }.map { fix(it, isCreate = true) }),
+				validateForCreation(
+					codes.onEach { checkValidityForCreation(it, configuration) }.map { fix(it, isCreate = true) },
+					configuration
+				),
 			).filterSuccessfulUpdates()
 		)
 	}

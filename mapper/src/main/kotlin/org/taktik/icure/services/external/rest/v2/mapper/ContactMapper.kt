@@ -73,6 +73,10 @@ interface ContactV2Mapper {
 	)
 	fun map(contact: Contact, @PassOnParameter modelMappingVersionContext: ModelMappingVersionContext): ContactDto
 
+	/*
+	 * The mapping of participants depends on the SDK version of the caller (CardinalVersionConfig), not on the
+	 * SecurityAndValidationConfiguration of the group: it must match the data model that the client understands.
+	 */
 	companion object {
 		fun mapParticipants(contactDto: ContactDto, modelMappingVersionContext: ModelMappingVersionContext): Map<ParticipantType, String> {
 			require(contactDto.participants.isEmpty() || contactDto.participantList.isEmpty()) {
