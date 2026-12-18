@@ -46,7 +46,6 @@ import org.taktik.icure.security.user.GlobalUserUpdater
 import org.taktik.icure.security.user.UserEnhancer
 import org.taktik.icure.utils.bufferedChunks
 import org.taktik.icure.validation.aspect.Fixer
-import java.text.DecimalFormat
 import java.util.UUID
 
 open class UserLogicImpl(
@@ -61,8 +60,6 @@ open class UserLogicImpl(
 ) : GenericLogicImpl<User, UserDAO>(fixer, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<User> by ConflictResolutionLogicImpl(userDAO, userMerger, datastoreInstanceProvider),
 	UserLogic {
-	private val shortTokenFormatter = DecimalFormat("000000")
-
 	override suspend fun getUser(
 		id: String,
 		includeMetadataFromGlobalUser: Boolean,
@@ -500,7 +497,7 @@ open class UserLogicImpl(
 		val authenticationToken =
 			token ?: (
 				if (useShortToken) {
-					UUID.randomUUID().leastSignificantBits.let { shortTokenFormatter.format(it % 1000000) }
+					formatShortToken(UUID.randomUUID().leastSignificantBits)
 				} else {
 					UUID.randomUUID().toString()
 				}
@@ -624,5 +621,14 @@ open class UserLogicImpl(
 			return withRetry(attemptsLeft - 1)
 		}
 		return withRetry(3)
+	}
+
+	companion object {
+		/**
+		 * Formats [randomBits] as a short token of exactly 6 digits (000000 to 999999).
+		 * Uses a floor modulo because [randomBits] may be negative.
+		 */
+		internal fun formatShortToken(randomBits: Long): String =
+			Math.floorMod(randomBits, 1_000_000L).toString().padStart(6, '0')
 	}
 }
