@@ -17,6 +17,7 @@ data class CodeStubDto(
 	override val version: String? = null, // ex: 10. Must be lexicographically searchable
 	val contextLabel: String? = null,
 	override val label: Map<String, String>? = null, // ex: {en: Rheumatic Aortic Stenosis, fr: Sténose rhumatoïde de l'Aorte}
+	val annotationId: String? = null,
 ) : CodeIdentificationDto<String?> {
 
 	override fun normalizeIdentification(): CodeStubDto {
