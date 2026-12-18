@@ -54,6 +54,7 @@ import org.taktik.icure.services.external.rest.v2.dto.conflicts.MergeResultDto
 import org.taktik.icure.services.external.rest.v2.dto.couchdb.DocIdentifierDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.chain.FilterChain
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkRequestWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
@@ -503,6 +504,36 @@ class MessageController(
 						data.userId,
 						data.status ?: false,
 						data.time,
+					).map { messageV2Mapper.map(it) },
+			)
+		}
+	}.injectReactorContext()
+
+	@Operation(summary = "Set status bits for given list of Messages and notify the given data owners")
+	@PutMapping("/withNotifications/status/{status}")
+	fun setMessagesStatusBitsWithNotifications(
+		@PathVariable status: Int,
+		@RequestBody request: BulkRequestWithNotificationsDto<ListOfIdsDto>,
+	): Flux<MessageDto> = messageService.setStatus(
+		request.request.ids,
+		status,
+		request.notify,
+	).map { messageV2Mapper.map(it) }.injectReactorContext()
+
+	@Operation(summary = "Set read status for given list of Messages and notify the given data owners")
+	@PutMapping("/withNotifications/readstatus")
+	fun setMessagesReadStatusWithNotifications(
+		@RequestBody request: BulkRequestWithNotificationsDto<MessagesReadStatusUpdate>,
+	): Flux<MessageDto> = flow {
+		request.request.ids?.takeIf { it.isNotEmpty() }?.let { ids ->
+			emitAll(
+				messageService
+					.setReadStatus(
+						ids,
+						request.request.userId,
+						request.request.status ?: false,
+						request.request.time,
+						request.notify,
 					).map { messageV2Mapper.map(it) },
 			)
 		}

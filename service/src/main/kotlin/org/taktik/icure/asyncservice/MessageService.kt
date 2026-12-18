@@ -176,8 +176,23 @@ interface MessageService :
 	 */
 	fun listMessageIdsByDataOwnerPatientSentDate(dataOwnerId: String, secretForeignKeys: Set<String>, startDate: Long?, endDate: Long?, descending: Boolean): Flow<String>
 
-	fun setStatus(messageIds: List<String>, status: Int): Flow<Message>
-	fun setReadStatus(messageIds: List<String>, userId: String?, status: Boolean, time: Long?): Flow<Message>
+	/**
+	 * @param notify associates a message id to the data owners to notify of its change, in addition to the subscribers
+	 * that can be identified as having access to the message.
+	 */
+	fun setStatus(messageIds: List<String>, status: Int, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
+
+	/**
+	 * @param notify associates a message id to the data owners to notify of its change, in addition to the subscribers
+	 * that can be identified as having access to the message.
+	 */
+	fun setReadStatus(
+		messageIds: List<String>,
+		userId: String?,
+		status: Boolean,
+		time: Long?,
+		notify: Map<String, Set<String>> = emptyMap(),
+	): Flow<Message>
 
 	/**
 	 * Finds all the [Message]s related to the current data owner, sorted by [Message.received], in a format for pagination.
