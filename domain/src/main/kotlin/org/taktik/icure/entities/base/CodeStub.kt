@@ -27,7 +27,7 @@ import java.io.Serializable
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonDeserialize(using = CodeStubDeserializer::class)
-@Mergeable(["id", "context"])
+@Mergeable(["id", "context", "annotationId"])
 data class CodeStub(
 	@param:JsonProperty("_id") override val id: String, // id = type|code|version  => this must be unique
 	override val context: String? = null, // ex: When embedded the context where this code is used
@@ -36,6 +36,7 @@ data class CodeStub(
 	override val version: String? = null, // ex: 10. Must be lexicographically searchable
 	val contextLabel: String? = null,
 	override val label: Map<String, String>? = null, // ex: {en: Rheumatic Aortic Stenosis, fr: Sténose rhumatoïde de l'Aorte}
+	val annotationId: String? = null, // id of the Annotation this code is attached to, if any
 ) : CodeIdentification,
 	Serializable {
 
@@ -80,6 +81,7 @@ data class CodeStub(
 		if (id != other.id) return false
 		if (context != other.context) return false
 		if (contextLabel != other.contextLabel) return false
+		if (annotationId != other.annotationId) return false
 		if (type != other.type) return false
 		if (code != other.code) return false
 		if (version != other.version) return false
@@ -95,6 +97,7 @@ data class CodeStub(
 		result = 31 * result + (type?.hashCode() ?: 0)
 		result = 31 * result + (code?.hashCode() ?: 0)
 		result = 31 * result + (version?.hashCode() ?: 0)
+		result = 31 * result + (annotationId?.hashCode() ?: 0)
 		return result
 	}
 }

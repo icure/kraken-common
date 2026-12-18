@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service
 import org.taktik.icure.asyncdao.FormTemplateDAO
 import org.taktik.icure.asynclogic.FormTemplateLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.FormTemplate
 import org.taktik.icure.validation.aspect.Fixer
@@ -22,8 +23,9 @@ class FormTemplateLogicImpl(
 	private val formTemplateDAO: FormTemplateDAO,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<FormTemplate, FormTemplateDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<FormTemplate, FormTemplateDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	FormTemplateLogic {
 	override fun createFormTemplates(
 		entities: Collection<FormTemplate>,

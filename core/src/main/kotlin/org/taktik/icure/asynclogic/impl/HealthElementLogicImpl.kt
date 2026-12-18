@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.toSet
 import org.taktik.couchdb.TotalCount
@@ -17,8 +16,11 @@ import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.ExchangeDataMapLogic
 import org.taktik.icure.asynclogic.HealthElementLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
+import org.taktik.icure.asynclogic.base.LazySecurityAndValidationConfiguration
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfiguration
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.filter.chain.FilterChain
@@ -37,9 +39,11 @@ open class HealthElementLogicImpl(
 	exchangeDataMapLogic: ExchangeDataMapLogic,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	healthElementMerger: Merger<HealthElement>,
 ) : EntityWithEncryptionMetadataLogic<HealthElement, HealthElementDAO>(
 	fixer,
+	securityAndValidationConfigurationProvider,
 	sessionLogic,
 	datastoreInstanceProvider,
 	exchangeDataMapLogic,
@@ -47,19 +51,37 @@ open class HealthElementLogicImpl(
 ),
 	ConflictResolutionLogic<HealthElement> by ConflictResolutionLogicImpl(healthElementDAO, healthElementMerger, datastoreInstanceProvider),
 	HealthElementLogic {
+	companion object {
+		/**
+		 * Gives a new random healthElementId to [healthElement] if it has none and the configuration of the group where
+		 * it is created or modified requires it.
+		 *
+		 * @param getConfiguration gets the configuration of that group, only called if [healthElement] has no
+		 * healthElementId.
+		 */
+		suspend fun fillHealthElementIdIfNecessary(
+			healthElement: HealthElement,
+			getConfiguration: suspend () -> SecurityAndValidationConfiguration,
+		): HealthElement =
+			if (healthElement.healthElementId == null && getConfiguration().fillMissingHealthElementId) {
+				healthElement.copy(healthElementId = UUID.randomUUID().toString())
+			} else {
+				healthElement
+			}
+	}
+
+	override suspend fun fix(
+		doc: HealthElement,
+		isCreate: Boolean,
+		configuration: LazySecurityAndValidationConfiguration,
+	): HealthElement = fillHealthElementIdIfNecessary(super.fix(doc, isCreate, configuration)) { configuration.get() }
+
 	override fun entityWithUpdatedSecurityMetadata(
 		entity: HealthElement,
 		updatedMetadata: SecurityMetadata,
 	): HealthElement = entity.copy(securityMetadata = updatedMetadata)
 
 	override fun getGenericDAO(): HealthElementDAO = healthElementDAO
-
-	override fun createEntities(entities: Flow<HealthElement>): Flow<HealthElement> = super.createEntities(
-		entities
-			.map { healthElement ->
-				fix(healthElement, isCreate = true)
-			},
-	)
 
 	override suspend fun getHealthElement(healthElementId: String): HealthElement? = getEntity(healthElementId)
 
@@ -123,13 +145,7 @@ open class HealthElementLogicImpl(
 			}
 	}
 
-	override suspend fun modifyHealthElement(healthElement: HealthElement) = fix(healthElement, isCreate = false) { fixedHealthElement ->
-		modifyEntity(fixedHealthElement)
-	}
-
-	override fun modifyEntities(entities: Collection<HealthElement>): Flow<HealthElement> = flow {
-		emitAll(super.modifyEntities(entities.map { fix(it, isCreate = false) }))
-	}
+	override suspend fun modifyHealthElement(healthElement: HealthElement) = modifyEntity(healthElement)
 
 	override suspend fun addDelegation(
 		healthElementId: String,
