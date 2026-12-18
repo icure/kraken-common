@@ -13,6 +13,7 @@ import org.taktik.icure.asyncdao.ClassificationTemplateDAO
 import org.taktik.icure.asynclogic.ClassificationTemplateLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.ClassificationTemplate
@@ -27,8 +28,9 @@ class ClassificationTemplateLogicImpl(
 	private val sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<ClassificationTemplate, ClassificationTemplateDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<ClassificationTemplate, ClassificationTemplateDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ClassificationTemplateLogic {
 	override fun getGenericDAO(): ClassificationTemplateDAO = classificationTemplateDAO
 

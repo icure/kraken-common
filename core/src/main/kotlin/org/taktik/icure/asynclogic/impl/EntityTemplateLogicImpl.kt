@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service
 import org.taktik.icure.asyncdao.EntityTemplateDAO
 import org.taktik.icure.asynclogic.EntityTemplateLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.EntityTemplate
 import org.taktik.icure.validation.aspect.Fixer
@@ -22,8 +23,9 @@ class EntityTemplateLogicImpl(
 	private val entityTemplateDAO: EntityTemplateDAO,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<EntityTemplate, EntityTemplateDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<EntityTemplate, EntityTemplateDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	EntityTemplateLogic {
 	override suspend fun createEntityTemplate(entityTemplate: EntityTemplate) = fix(entityTemplate, isCreate = true) { fixedEntityTemplate ->
 		try {

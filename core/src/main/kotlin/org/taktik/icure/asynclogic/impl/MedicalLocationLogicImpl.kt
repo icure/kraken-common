@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.flow
 import org.taktik.icure.asyncdao.MedicalLocationDAO
 import org.taktik.icure.asynclogic.MedicalLocationLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.MedicalLocation
@@ -22,8 +23,9 @@ open class MedicalLocationLogicImpl(
 	private val medicalLocationDAO: MedicalLocationDAO,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<MedicalLocation, MedicalLocationDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<MedicalLocation, MedicalLocationDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	MedicalLocationLogic {
 	override suspend fun createMedicalLocation(medicalLocation: MedicalLocation) = fix(medicalLocation, isCreate = true) { fixedMedicalLocation ->
 		if (fixedMedicalLocation.rev != null) throw IllegalArgumentException("A new entity should not have a rev")

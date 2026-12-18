@@ -27,6 +27,7 @@ import org.taktik.icure.asynclogic.objectstorage.DataAttachmentChange
 import org.taktik.icure.asynclogic.objectstorage.DocumentDataAttachmentLoader
 import org.taktik.icure.asynclogic.objectstorage.DocumentDataAttachmentModificationLogic
 import org.taktik.icure.asynclogic.objectstorage.contentFlowOfNullable
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.domain.BatchUpdateDocumentInfo
@@ -45,9 +46,10 @@ open class DocumentLogicImpl(
 	private val attachmentModificationLogic: DocumentDataAttachmentModificationLogic,
 	@param:Qualifier("documentDataAttachmentLoader") private val attachmentLoader: DocumentDataAttachmentLoader,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	documentMerger: Merger<Document>
-) : EntityWithEncryptionMetadataLogic<Document, DocumentDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Document, DocumentDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ConflictResolutionLogic<Document> by ConflictResolutionLogicImpl(documentDAO, documentMerger, datastoreInstanceProvider),
 	DocumentLogic {
 	override suspend fun createDocument(
@@ -105,13 +107,14 @@ open class DocumentLogicImpl(
 
 	override fun createEntities(entities: Collection<Document>): Flow<Document> = flow {
 		val datastoreInformation = getInstanceAndGroup()
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
 
 		emitAll(
 			documentDAO
 				.saveBulk(
 					datastoreInformation,
 					entities.onEach {
-						checkValidityForCreation(it)
+						checkValidityForCreation(it, configuration)
 					}.mapNotNull {
 						runCatching {
 							checkNewDocument(fix(it, isCreate = true), true)
