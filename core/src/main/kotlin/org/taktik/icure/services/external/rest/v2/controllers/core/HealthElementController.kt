@@ -33,9 +33,11 @@ import org.taktik.icure.asyncservice.HealthElementService
 import org.taktik.icure.cache.ReactorCacheInjector
 import org.taktik.icure.config.SharedPaginationConfig
 import org.taktik.icure.db.PaginationOffset
+import org.taktik.icure.entities.HealthElement
 import org.taktik.icure.entities.conflicts.ConflictResolutionStrategy
 import org.taktik.icure.services.external.rest.v2.dto.HealthElementDto
 import org.taktik.icure.services.external.rest.v2.dto.IcureStubDto
+import org.taktik.icure.services.external.rest.v2.dto.IdWithRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsAndRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsDto
 import org.taktik.icure.services.external.rest.v2.dto.PaginatedList
@@ -46,6 +48,8 @@ import org.taktik.icure.services.external.rest.v2.dto.conflicts.MergeResultDto
 import org.taktik.icure.services.external.rest.v2.dto.couchdb.DocIdentifierDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.chain.FilterChain
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.EntityBulkShareResultDto
 import org.taktik.icure.services.external.rest.v2.mapper.HealthElementV2Mapper
@@ -99,6 +103,17 @@ class HealthElementController(
 		@RequestBody c: HealthElementDto,
 	): Mono<HealthElementDto> = mono {
 		healthElementV2Mapper.map(healthElementService.createHealthElement(healthElementV2Mapper.map(c)))
+	}
+
+	@Operation(summary = "Create a health element and notify the given data owners")
+	@PostMapping("/withNotifications")
+	fun createHealthElementWithNotifications(
+		@RequestBody healthElement: EntityWithNotificationsDto<HealthElementDto>,
+	): Mono<HealthElementDto> = mono {
+		healthElementService.createHealthElement(
+			healthElement.entity.toEntity(),
+			healthElement.notify
+		).toDto()
 	}
 
 	@Operation(summary = "Get a health element")
@@ -230,6 +245,19 @@ class HealthElementController(
 		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectCachedReactorContext(reactorCacheInjector, 100)
 
+	@Operation(summary = "Delete health elements in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/delete/batch")
+	fun deleteHealthElementsWithNotifications(
+		@RequestBody healthElements: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<DocIdentifierDto> = flow {
+		emitAll(
+			healthElementService.deleteHealthElements(
+				healthElements.map { idWithRevV2Mapper.map(it.entity) },
+				healthElements.associate { it.entity.id to it.notify },
+			).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) },
+		)
+	}.injectReactorContext()
+
 	@Operation(summary = "Deletes multiple HealthElements if they match the provided revs")
 	@PostMapping("/delete/batch/withrev")
 	fun deleteHealthElementsWithRev(
@@ -251,12 +279,38 @@ class HealthElementController(
 		}
 	}
 
+	@Operation(summary = "Delete a health element and notify the given data owners")
+	@PostMapping("/withNotifications/delete")
+	fun deleteHealthElementWithNotifications(
+		@RequestBody healthElement: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<DocIdentifierDto> = mono {
+		healthElementService.deleteHealthElement(
+			healthElement.entity.id,
+			healthElement.entity.rev,
+			healthElement.notify,
+		).let {
+			docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev))
+		}
+	}
+
 	@PostMapping("/undelete/{healthElementId}")
 	fun undeleteHealthElement(
 		@PathVariable healthElementId: String,
 		@RequestParam(required = true) rev: String,
 	): Mono<HealthElementDto> = reactorCacheInjector.monoWithCachedContext(10) {
 		healthElementV2Mapper.map(healthElementService.undeleteHealthElement(healthElementId, rev))
+	}
+
+	@Operation(summary = "Undelete a health element and notify the given data owners")
+	@PostMapping("/withNotifications/undelete")
+	fun undeleteHealthElementWithNotifications(
+		@RequestBody healthElement: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<HealthElementDto> = mono {
+		healthElementService.undeleteHealthElement(
+			healthElement.entity.id,
+			requireNotNull(healthElement.entity.rev) { "The rev of the health element to undelete is required" },
+			healthElement.notify,
+		).toDto()
 	}
 
 	@PostMapping("/undelete/batch")
@@ -267,6 +321,19 @@ class HealthElementController(
 			healthElementIds.ids.map(idWithRevV2Mapper::map),
 		).map(healthElementV2Mapper::map)
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Undelete health elements in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/undelete/batch")
+	fun undeleteHealthElementsWithNotifications(
+		@RequestBody healthElements: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<HealthElementDto> = flow {
+		emitAll(
+			healthElementService.undeleteHealthElements(
+				healthElements.map { idWithRevV2Mapper.map(it.entity) },
+				healthElements.associate { it.entity.id to it.notify },
+			).map { it.toDto() },
+		)
+	}.injectReactorContext()
 
 	@DeleteMapping("/purge/{healthElementId}")
 	fun purgeHealthElement(
@@ -296,6 +363,14 @@ class HealthElementController(
 		healthElementV2Mapper.map(modifiedHealthElement)
 	}
 
+	@Operation(summary = "Modify a health element and notify the given data owners")
+	@PutMapping("/withNotifications")
+	fun modifyHealthElementWithNotifications(
+		@RequestBody healthElement: EntityWithNotificationsDto<HealthElementDto>,
+	): Mono<HealthElementDto> = mono {
+		healthElementService.modifyHealthElement(healthElement.entity.toEntity(), healthElement.notify).toDto()
+	}
+
 	@Operation(summary = "Modify a batch of health elements", description = "Returns the modified health elements.")
 	@PutMapping("/batch")
 	fun modifyHealthElements(
@@ -310,6 +385,15 @@ class HealthElementController(
 		throw ResponseStatusException(HttpStatus.BAD_REQUEST, e.message)
 	}
 
+	@Operation(summary = "Modify health elements in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/batch")
+	fun modifyHealthElementsWithNotifications(
+		@RequestBody healthElements: List<EntityWithNotificationsDto<HealthElementDto>>,
+	): Flux<HealthElementDto> = healthElementService.modifyEntities(
+		healthElements.map { it.entity.toEntity() }.asFlow(),
+		healthElements.associate { it.entity.id to it.notify },
+	).map { it.toDto() }.injectReactorContext()
+
 	@Operation(summary = "Create a batch of healthcare elements", description = "Returns the created healthcare elements.")
 	@PostMapping("/batch")
 	fun createHealthElements(
@@ -317,6 +401,15 @@ class HealthElementController(
 	): Flux<HealthElementDto> = healthElementService.createEntities(
 		healthElementDtos.map { f -> healthElementV2Mapper.map(f) }.asFlow()
 	).map { healthElementV2Mapper.map(it) }.injectReactorContext()
+
+	@Operation(summary = "Create health elements in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/batch")
+	fun createHealthElementsWithNotifications(
+		@RequestBody healthElements: List<EntityWithNotificationsDto<HealthElementDto>>,
+	): Flux<HealthElementDto> = healthElementService.createEntities(
+		healthElements.map { it.entity.toEntity() }.asFlow(),
+		healthElements.associate { it.entity.id to it.notify },
+	).map { it.toDto() }.injectReactorContext()
 
 	@Operation(
 		summary = "Filter health elements for the current user (HcParty)",
@@ -349,6 +442,19 @@ class HealthElementController(
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
+	@Operation(summary = "Share health elements in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdate")
+	fun bulkShareWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<HealthElementDto>> = flow {
+		emitAll(
+			healthElementService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
 	@Operation(summary = "Get the ids of the Health Elements matching the provided filter.")
 	@PostMapping("/match", produces = [APPLICATION_JSON_VALUE])
 	fun matchHealthElementsBy(
@@ -368,6 +474,19 @@ class HealthElementController(
 				.bulkShareOrUpdateMetadata(
 					entityShareOrMetadataUpdateRequestV2Mapper.map(request),
 				).map { bulkShareResultV2Mapper.map(it).minimal() },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
+	@Operation(summary = "Share health elements in bulk without returning them and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdateMinimal")
+	fun bulkShareMinimalWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<Nothing>> = flow {
+		emitAll(
+			healthElementService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it).minimal() },
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
@@ -408,4 +527,8 @@ class HealthElementController(
 		)
 		.map(mergeResultV2Mapper::map)
 		.injectReactorContext()
+
+	private fun HealthElementDto.toEntity(): HealthElement = healthElementV2Mapper.map(this)
+
+	private fun HealthElement.toDto(): HealthElementDto = healthElementV2Mapper.map(this)
 }

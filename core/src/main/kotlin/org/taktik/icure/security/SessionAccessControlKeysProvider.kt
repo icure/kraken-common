@@ -1,8 +1,7 @@
 package org.taktik.icure.security
 
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.reactor.ReactorContext
-import kotlinx.coroutines.withContext
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ServerWebExchange
@@ -20,12 +19,10 @@ interface SessionAccessControlKeysProvider {
 	suspend fun getAccessControlKeys(): List<ByteArray>
 
 	/**
-	 * Gives a coroutine context element which stores the provided keys so that they can be retrieved later by this
-	 * [SessionAccessControlKeysProvider]. Note that injected keys override any previously existing keys.
-	 * @throws IllegalArgumentException if [keys] is empty or if any of the provided [keys] are not of length
-	 * [ACCESS_CONTROL_KEY_LENGTH_BYTES]
+	 * Gives a coroutine context element that makes this provider return no access control keys,
+	 * ignoring any keys sent in the request headers.
 	 */
-	fun contextWithInjectedKeys(keys: List<ByteArray>): CoroutineContext.Element
+	fun contextWithoutAccessControlKeys(): CoroutineContext.Element
 }
 
 @Service
@@ -35,26 +32,21 @@ class SessionAccessControlKeysProviderImpl : SessionAccessControlKeysProvider {
 		const val ACCESS_CONTROL_KEYS_HEADER = "Icure-Access-Control-Keys"
 	}
 
-	private class AccessControlKeysContext(
-		val accessControlKeys: List<ByteArray>,
-	) : AbstractCoroutineContextElement(Key) {
-		object Key : CoroutineContext.Key<AccessControlKeysContext>
-
-		init {
-			require(accessControlKeys.isNotEmpty()) { "Access control keys should not be empty" }
-			require(accessControlKeys.all { it.size == ACCESS_CONTROL_KEY_LENGTH_BYTES }) {
-				"All access control keys should be $ACCESS_CONTROL_KEY_LENGTH_BYTES long"
-			}
-		}
+	private object NoAccessControlKeysContext : AbstractCoroutineContextElement(Key) {
+		object Key: CoroutineContext.Key<NoAccessControlKeysContext>
 	}
 
-	override suspend fun getAccessControlKeys(): List<ByteArray> = getInjectedAccessControlKeys() ?: getAccessControlKeysFromWebExchange() ?: emptyList()
+	override suspend fun getAccessControlKeys(): List<ByteArray> =
+		if (currentCoroutineContext()[NoAccessControlKeysContext.Key] != null) {
+			emptyList()
+		} else {
+			getAccessControlKeysFromWebExchange()
+				?: emptyList()
+		}
 
-	override fun contextWithInjectedKeys(keys: List<ByteArray>): CoroutineContext.Element = AccessControlKeysContext(keys)
+	override fun contextWithoutAccessControlKeys(): CoroutineContext.Element = NoAccessControlKeysContext
 
-	private suspend fun getInjectedAccessControlKeys(): List<ByteArray>? = coroutineContext[AccessControlKeysContext.Key]?.accessControlKeys
-
-	private suspend fun getAccessControlKeysFromWebExchange(): List<ByteArray>? = coroutineContext[ReactorContext]
+	private suspend fun getAccessControlKeysFromWebExchange(): List<ByteArray>? = currentCoroutineContext()[ReactorContext]
 		?.context
 		?.getOrEmpty<ServerWebExchange>(ServerWebExchange::class.java)
 		?.orElse(null)
