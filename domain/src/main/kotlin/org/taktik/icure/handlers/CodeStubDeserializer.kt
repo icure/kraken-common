@@ -19,6 +19,7 @@ class CodeStubDeserializer : JsonObjectDeserializer<CodeStub>() {
 		val context = tree["context"]?.textValue()
 		val contextLabel = tree["contextLabel"]?.textValue()
 		val label = tree["label"]
+		val annotationId = tree["annotationId"]?.textValue()
 
 		val codeStub = CodeStub(
 			id = id
@@ -29,6 +30,7 @@ class CodeStubDeserializer : JsonObjectDeserializer<CodeStub>() {
 			context = context,
 			contextLabel = contextLabel,
 			label = label?.let { codec.treeToValue(it, Map::class.java) as Map<String, String> } ?: mapOf(),
+			annotationId = annotationId,
 		)
 		return codeStub
 	}
