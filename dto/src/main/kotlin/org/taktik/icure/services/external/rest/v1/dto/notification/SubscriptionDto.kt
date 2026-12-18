@@ -12,6 +12,10 @@ data class SubscriptionDto<O : IdentifiableDto<String>>(
 	val eventTypes: List<EventType>,
 	val entityClass: String,
 	val filter: FilterChain<O>?,
+	/**
+	 * Deprecated and ignored: kept so that existing clients can still send it. Access control keys never grant access to
+	 * the events of a subscription.
+	 */
 	val accessControlKeys: List<HexString>? = null,
 	val useCardinalModelSerialization: Boolean? = null,
 	val cardinalSdkVersion: String? = null,
