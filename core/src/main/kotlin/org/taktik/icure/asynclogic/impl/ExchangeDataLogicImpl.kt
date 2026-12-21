@@ -6,11 +6,13 @@ import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
+import org.taktik.couchdb.entity.ComplexKey
 import org.taktik.icure.asyncdao.EntityInfoDAO
 import org.taktik.icure.asyncdao.ExchangeDataDAO
 import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.ExchangeDataLogic
 import org.taktik.icure.datastore.DatastoreInstanceProvider
+import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.DataOwnerType
 import org.taktik.icure.entities.Device
@@ -70,6 +72,24 @@ open class ExchangeDataLogicImpl(
 		)
 	}
 
+	override fun findExchangeDataByParticipantModifiedAfter(
+		dataOwnerId: String,
+		filterRecipients: List<String?>,
+		since: Long,
+		paginationOffset: PaginationOffset<ComplexKey>,
+	): Flow<PaginationElement> = flow {
+		emitAll(
+			exchangeDataDAO
+				.findExchangeDataByParticipantModifiedAfter(
+					datastoreInstanceProvider.getInstanceAndGroup(),
+					dataOwnerId,
+					filterRecipients,
+					since,
+					paginationOffset.limitIncludingKey(),
+				).toPaginatedFlow<ExchangeData>(paginationOffset.limit),
+		)
+	}
+
 	override fun findExchangeDataByDelegatorDelegatePair(
 		delegatorId: String,
 		delegateId: String,
@@ -96,20 +116,33 @@ open class ExchangeDataLogicImpl(
 		)
 	}
 
-	protected suspend fun validateModifyExchangeData(updatedExchangeData: ExchangeData) {
+	/**
+	 * Keeps the stored creation timestamp of exchange data being modified, ignoring any value provided by the client.
+	 * The modified timestamp is set by the DAO on every write.
+	 */
+	protected fun ExchangeData.withStoredCreationTimestamp(original: ExchangeData): ExchangeData =
+		copy(created = original.created)
+
+	/**
+	 * Validates a modification of exchange data.
+	 * @return the stored version of the exchange data being modified.
+	 */
+	protected suspend fun validateModifyExchangeData(datastoreInfo: IDatastoreInformation, updatedExchangeData: ExchangeData): ExchangeData {
 		val original =
-			getExchangeDataById(updatedExchangeData.id) ?: throw NotFoundRequestException(
+			exchangeDataDAO.get(datastoreInfo, updatedExchangeData.id) ?: throw NotFoundRequestException(
 				"Can't find exchange data ${updatedExchangeData.id}",
 			)
 		if (original.rev != updatedExchangeData.rev) throw ConflictRequestException("Outdated rev for exchange data")
 		require(updatedExchangeData.delegator == original.delegator && updatedExchangeData.delegate == original.delegate) {
 			"Can't modify delegator or delegate of exchange data"
 		}
+		return original
 	}
 
 	override suspend fun modifyExchangeData(exchangeData: ExchangeData): ExchangeData {
-		validateModifyExchangeData(exchangeData)
-		return checkNotNull(exchangeDataDAO.save(datastoreInstanceProvider.getInstanceAndGroup(), exchangeData)) {
+		val datastoreInfo = datastoreInstanceProvider.getInstanceAndGroup()
+		val original = validateModifyExchangeData(datastoreInfo, exchangeData)
+		return checkNotNull(exchangeDataDAO.save(datastoreInfo, exchangeData.withStoredCreationTimestamp(original))) {
 			"Exchange data modification returned null"
 		}
 	}
