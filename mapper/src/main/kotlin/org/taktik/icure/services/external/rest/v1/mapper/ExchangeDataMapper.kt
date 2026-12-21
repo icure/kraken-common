@@ -13,6 +13,8 @@ interface ExchangeDataMapper {
 		Mapping(target = "attachments", ignore = true),
 		Mapping(target = "conflicts", ignore = true),
 		Mapping(target = "revisionsInfo", ignore = true),
+		Mapping(target = "created", ignore = true),
+		Mapping(target = "modified", ignore = true),
 	)
 	fun map(exchangeDataDto: ExchangeDataDto): ExchangeData
 	fun map(exchangeData: ExchangeData): ExchangeDataDto
