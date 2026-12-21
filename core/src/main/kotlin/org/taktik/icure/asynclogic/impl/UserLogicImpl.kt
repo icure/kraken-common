@@ -25,6 +25,7 @@ import org.taktik.icure.asyncdao.results.filterSuccessfulUpdates
 import org.taktik.icure.asynclogic.ConflictResolutionLogic
 import org.taktik.icure.asynclogic.UserLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfiguration
 import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.constants.Users
 import org.taktik.icure.datastore.DatastoreInstanceProvider
@@ -147,6 +148,7 @@ open class UserLogicImpl(
 				listOf(user),
 				true,
 				now,
+				securityAndValidationConfigurationProvider.getCurrentConfiguration(),
 			).single().entityOrThrow()
 		return userEnhancer.enhance(globalUserUpdater.tryUpdate(created, now), false)
 	}
@@ -159,27 +161,27 @@ open class UserLogicImpl(
 		)
 	}
 
-	protected fun ensureContactsAreUnique(users: Collection<User>) {
-		val logins = mutableSetOf<String>()
-		users.forEach { user ->
-			user.login?.also {
-				if (logins.contains(it)) {
-					throw IllegalArgumentException("User login $it is duplicated in the batch")
+	/**
+	 * Refuses the whole batch if two of its users would get the same login or the same email, or, if
+	 * [SecurityAndValidationConfiguration.crossFieldIdentifierUniqueness] is enabled, if the email of one is the login
+	 * of another (a user's own login can be its email). Mobile phones are not compared: they are not unique (ADR 12,
+	 * decision 10). The users already saved are compared by [checkOrFilterDuplicates].
+	 */
+	private fun ensureIdentifiersAreUniqueInBatch(users: Collection<User>, configuration: SecurityAndValidationConfiguration) {
+		fun requireNoRepetition(values: List<String>, field: String) {
+			values.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }?.also {
+				throw IllegalArgumentException("User $field ${it.key} is duplicated in the batch")
+			}
+		}
+		requireNoRepetition(users.mapNotNull { it.effectiveLogin() }, "login")
+		requireNoRepetition(users.mapNotNull { it.email }, "email")
+		if (configuration.crossFieldIdentifierUniqueness) {
+			users.forEach { user ->
+				val email = user.email
+				if (email != null && users.any { other -> other !== user && other.effectiveLogin() == email }) {
+					throw IllegalArgumentException("User email $email is the login of another user in the batch")
 				}
 			}
-			user.email?.also {
-				if (logins.contains(it)) {
-					throw IllegalArgumentException("User email $it is duplicated in the batch")
-				}
-			}
-			user.mobilePhone?.also {
-				if (logins.contains(it)) {
-					throw IllegalArgumentException("User mobile phone $it is duplicated in the batch")
-				}
-			}
-			user.login?.also { logins.add(it) }
-			user.email?.also { logins.add(it) }
-			user.mobilePhone?.also { logins.add(it) }
 		}
 	}
 
@@ -189,7 +191,7 @@ open class UserLogicImpl(
 	}
 
 	private fun createOrModifyEntities(entities: Collection<User>): Flow<EnhancedUser> = flow {
-		ensureContactsAreUnique(entities)
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
 		val now = secretsChangeInstant()
 		emitAll(
 			userEnhancer.enhanceFlow(
@@ -199,6 +201,7 @@ open class UserLogicImpl(
 						entities,
 						false,
 						now,
+						configuration,
 					).filterSuccessfulUpdates(),
 					now,
 				),
@@ -355,7 +358,10 @@ open class UserLogicImpl(
 	/**
 	 * Creates a new user, abstracting all the differences between the different implementations of the user logic.
 	 * The responsibilities of this function are:
-	 * - To check that user with the specified login, email, or phone number does not exit yet.
+	 * - To check that no other user of the group already has the login or the email of a user, in the same field or, if
+	 * [SecurityAndValidationConfiguration.crossFieldIdentifierUniqueness] is enabled, in the other one (ADR 12,
+	 * decision 10). Mobile phones are not unique. Users of [users] are also compared with each other, before any request:
+	 * a conflict between them refuses all of them with an [IllegalArgumentException], whatever [throwOnRefusal].
 	 * - To remove all the system fields that do not belong to the user (roles, permissions, application tokens).
 	 * - To hash the password, if set.
 	 * - To remove tokens already past their end (never usable again).
@@ -364,18 +370,22 @@ open class UserLogicImpl(
 	 * - To check that the secrets set respect the limits (ADR 12, decision 6), on creation as on modification.
 	 * - To create the user.
 	 *
-	 * @param throwOnRefusal what to do with a user that is refused (duplicate login, email or phone, change to the
+	 * @param throwOnRefusal what to do with a user that is refused (login or email held by another user of the group, change to the
 	 * secrets of a deleted user, limits on secrets): if true an exception is thrown (a [DuplicateUserException] or
 	 * [NonRespectedUnicityException] for duplicates, a [SecretsChangeRefusedException] for the limits), as for a single
 	 * user; otherwise the user is left out and the others are saved, as for batches.
 	 * @param now the instant of the change (see [secretsChangeInstant]), to give also to the [GlobalUserUpdater].
+	 * @param configuration the configuration of the group the users are saved in.
 	 */
 	protected fun doCreateOrModifyUsers(
 		datastoreInformation: IDatastoreInformation,
 		users: Collection<User>,
 		throwOnRefusal: Boolean,
 		now: Instant,
+		configuration: SecurityAndValidationConfiguration,
 	): Flow<BulkSaveResult<User>> = flow {
+		// Before any request: a batch where two users conflict is refused as a whole, we can't tell which should win
+		ensureIdentifiersAreUniqueInBatch(users, configuration)
 		val existingUsers =
 			users
 				.filter { it.rev != null }
@@ -385,39 +395,34 @@ open class UserLogicImpl(
 				}.orEmpty()
 		users.forEach { validateUser(it, existingUsers[it.id]) }
 		val nonDuplicateUsers = users.toMutableList()
-		checkOrFilterDuplicates(
-			nonDuplicateUsers,
-			existingUsers,
-			throwOnRefusal,
-			UniqueFieldType.Email,
-			{ it.email },
-			{ userDAO.findUsedEmails(datastoreInformation, it) },
-		)
-		checkOrFilterDuplicates(
-			nonDuplicateUsers,
-			existingUsers,
-			throwOnRefusal,
-			UniqueFieldType.Phone,
-			{ it.login },
-			{ userDAO.findUsedPhones(datastoreInformation, it) },
-		)
-		// Keep login last, want to prioritize throwing exception for duplicate email or phone as it can allow to
-		// send emails/sms in case of conflicts.
-		checkOrFilterDuplicates(
-			nonDuplicateUsers,
-			existingUsers,
-			throwOnRefusal,
-			UniqueFieldType.Login,
-			{ it.login },
-			{ userDAO.findUsedUsernames(datastoreInformation, it) },
-		)
+		// Each field is compared with the same field of the other users and, if crossFieldIdentifierUniqueness, with the
+		// other field too: login looks up an identifier both as a login and as an email. A single query per view, for
+		// all the values to check.
+		val changedEmails = changedValues(users, existingUsers) { it.email }
+		val changedLogins = changedValues(users, existingUsers) { it.effectiveLogin() }
+		val crossField = configuration.crossFieldIdentifierUniqueness
+		val emailHolders = findHolders(changedEmails, changedLogins.takeIf { crossField }) {
+			userDAO.findUsedEmails(datastoreInformation, it)
+		}
+		val loginHolders = findHolders(changedLogins, changedEmails.takeIf { crossField }) {
+			userDAO.findUsedUsernames(datastoreInformation, it)
+		}
+		// Email first: on a duplicate email the caller may notify the address's owner (kraken-cloud does it when
+		// registering patients and HCPs), on a duplicate login there is no one to notify.
+		checkOrFilterDuplicates(nonDuplicateUsers, throwOnRefusal, UniqueFieldType.Email, changedEmails) { email ->
+			emailHolders[email].orEmpty() + (if (crossField) loginHolders[email].orEmpty() else emptyList())
+		}
+		// The login as it will be saved, which defaults to the email or the mobile phone
+		checkOrFilterDuplicates(nonDuplicateUsers, throwOnRefusal, UniqueFieldType.Login, changedLogins) { login ->
+			loginHolders[login].orEmpty() + (if (crossField) emailHolders[login].orEmpty() else emptyList())
+		}
 		nonDuplicateUsers
 			.map { user ->
 				fix(
 					user
 						.copy(
 							status = user.status ?: Users.Status.ACTIVE,
-							login = user.login ?: user.email ?: user.mobilePhone,
+							login = user.effectiveLogin(),
 							email = user.email?.takeIf { it.isNotBlank() },
 							mobilePhone = user.mobilePhone?.takeIf { it.isNotBlank() },
 							applicationTokens = emptyMap(),
@@ -457,42 +462,67 @@ open class UserLogicImpl(
 			}
 	}
 
-	private suspend inline fun checkOrFilterDuplicates(
-		users: MutableList<User>,
+	/**
+	 * The value of [field] of each user, as pairs of user id and value, for the users where it is set and changed from
+	 * [existingUsers]: an unchanged value is not checked, we trust it is still unique, and existing duplicates must not
+	 * prevent other changes to their users.
+	 */
+	private inline fun changedValues(
+		users: Collection<User>,
 		existingUsers: Map<String, User>,
+		field: (User) -> String?,
+	): List<Pair<String, String>> = users.mapNotNull { user ->
+		field(user)
+			?.takeIf { it != existingUsers[user.id]?.let(field) }
+			?.let { user.id to it }
+	}
+
+	/**
+	 * The ids of the users holding each of the values of [checkedValues] and [otherCheckedValues], as found by
+	 * [findUsers] in a single call (none if there is nothing to look for).
+	 */
+	private suspend inline fun findHolders(
+		checkedValues: List<Pair<String, String>>,
+		otherCheckedValues: List<Pair<String, String>>?,
+		findUsers: (Collection<String>) -> Flow<UserDAO.UsedIdentifier>,
+	): Map<String, List<String>> {
+		val values = (checkedValues + otherCheckedValues.orEmpty()).mapTo(mutableSetOf()) { it.second }
+		if (values.isEmpty()) return emptyMap()
+		return findUsers(values).toList().groupBy({ it.value }, { it.userId })
+	}
+
+	/**
+	 * Refuses the users of [checkedValues] (pairs of user id and value) still in [users] whose value is held by another
+	 * user, according to [holders]: if [throwOnDuplicate] an exception is thrown, otherwise they are removed from
+	 * [users]. A user is never a duplicate of itself (for example a login equal to its own email).
+	 */
+	private inline fun checkOrFilterDuplicates(
+		users: MutableList<User>,
 		throwOnDuplicate: Boolean,
 		fieldType: UniqueFieldType,
-		crossinline checkField: (User) -> String?,
-		getExisting: (Collection<String>) -> Flow<String>,
+		checkedValues: List<Pair<String, String>>,
+		holders: (String) -> List<String>,
 	) {
-		users
-			.mapNotNull { u ->
-				val updatedField = checkField(u)
-				if (updatedField == existingUsers[u.id]?.let(checkField)) {
-					// If entity existed and the field has been unchanged we trust it is still unique
-					null
-				} else {
-					updatedField
-				}
-			}.takeIf {
-				it.isNotEmpty()
-			}?.also { fields ->
-				val existingFields = getExisting(fields).toSet()
-				if (throwOnDuplicate && existingFields.isNotEmpty()) {
-					if (users.size == 1) {
-						// Can give more precise exception if only one user is being created/modified
-						val user = users.first()
-						val value = checkField(user)
-						if (value != null) {
-							throw DuplicateUserException(fieldType, value)
-						}
-					}
-					throw NonRespectedUnicityException("Users with $fieldType $existingFields already exist")
-				} else {
-					users.removeAll { checkField(it) != null && checkField(it) in existingFields }
-				}
+		val remainingUserIds = users.mapTo(mutableSetOf()) { it.id }
+		val duplicates = checkedValues.filter { (userId, value) ->
+			userId in remainingUserIds && holders(value).any { it != userId }
+		}
+		if (duplicates.isEmpty()) return
+		if (throwOnDuplicate) {
+			if (users.size == 1) {
+				// Can give more precise exception if only one user is being created/modified
+				throw DuplicateUserException(fieldType, duplicates.single().second)
 			}
+			throw NonRespectedUnicityException("Users with $fieldType ${duplicates.map { it.second }.toSet()} already exist")
+		}
+		val duplicateUserIds = duplicates.mapTo(mutableSetOf()) { it.first }
+		users.removeAll { it.id in duplicateUserIds }
 	}
+
+	/**
+	 * The login as it is saved: when missing it defaults to the email, then to the mobile phone.
+	 */
+	private fun User.effectiveLogin(): String? = login ?: email ?: mobilePhone
 
 	private val EMAIL_REGEX = Regex(".+@.+")
 	private val PHONE_REGEX = Regex("\\+?[0-9]{6,20}")

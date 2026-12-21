@@ -15,21 +15,19 @@ interface UserDAO : ConflictDAO<User> {
 	fun listUsersByUsername(datastoreInformation: IDatastoreInformation, username: String): Flow<User>
 
 	/**
-	 * @return all items from [usernames] that appear in at least a [User.login].
+	 * @return for each item of [usernames] that is the [User.login] of a user not deleted, the value and the id of that
+	 * user (once per user holding it).
 	 */
-	fun findUsedUsernames(datastoreInformation: IDatastoreInformation, usernames: Collection<String>): Flow<String>
+	fun findUsedUsernames(datastoreInformation: IDatastoreInformation, usernames: Collection<String>): Flow<UsedIdentifier>
 	fun listUsersByEmail(datastoreInformation: IDatastoreInformation, searchString: String): Flow<User>
 
 	/**
-	 * @return all items from [emails] that appear in at least a [User.email]
+	 * @return for each item of [emails] that is the [User.email] of a user not deleted, the value and the id of that
+	 * user (once per user holding it).
 	 */
-	fun findUsedEmails(datastoreInformation: IDatastoreInformation, emails: Collection<String>): Flow<String>
+	fun findUsedEmails(datastoreInformation: IDatastoreInformation, emails: Collection<String>): Flow<UsedIdentifier>
 	fun listUsersByPhone(datastoreInformation: IDatastoreInformation, phone: String): Flow<User>
 
-	/**
-	 * @return all items from [phones] that appear normalized in at least a [User.mobilePhone]
-	 */
-	fun findUsedPhones(datastoreInformation: IDatastoreInformation, phones: Collection<String>): Flow<String>
 
 	/**
 	 * Retrieves all the [User]s in a group in a format for pagination.
@@ -84,4 +82,15 @@ interface UserDAO : ConflictDAO<User> {
 	 * @return a [Flow] of [User.id]s.
 	 */
 	fun listUserIdsByPatientId(datastoreInformation: IDatastoreInformation, patientId: String): Flow<String>
+
+	/**
+	 * A login or email already used by a user, as found by [findUsedUsernames] and [findUsedEmails].
+	 *
+	 * @param value the login or email.
+	 * @param userId the id of the user that uses it.
+	 */
+	data class UsedIdentifier(
+		val value: String,
+		val userId: String,
+	)
 }
