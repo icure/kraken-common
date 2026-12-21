@@ -9,6 +9,7 @@ import org.taktik.icure.entities.base.HasEncryptionMetadata
 import org.taktik.icure.entities.embed.Service
 import org.taktik.icure.entities.embed.withEncryptionMetadata
 import org.taktik.icure.utils.FuzzyDates
+import org.taktik.icure.utils.ServiceValueDateMonths
 
 data class ServiceByDataOwnerTagCodesFilter(
 	override val desc: String? = null,
@@ -19,6 +20,11 @@ data class ServiceByDataOwnerTagCodesFilter(
 	override val filterVersion: VersionFiltering? = null,
 ) : AbstractFilter<Service>,
 	org.taktik.icure.domain.filter.service.ServiceByDataOwnerTagCodesFilter {
+
+	init {
+		// Refuses invalid bounds at creation: see ServiceValueDateMonths
+		ServiceValueDateMonths.monthRange(startValueDate, endValueDate)
+	}
 
 	override val canBeUsedInWebsocket = false
 	override val requiresSecurityPrecondition: Boolean = false

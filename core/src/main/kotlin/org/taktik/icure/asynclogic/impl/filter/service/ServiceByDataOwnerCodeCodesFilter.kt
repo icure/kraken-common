@@ -14,8 +14,7 @@ import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.domain.filter.VersionFiltering
 import org.taktik.icure.domain.filter.service.ServiceByDataOwnerCodeCodesFilter
 import org.taktik.icure.entities.embed.Service
-import org.taktik.icure.utils.FuzzyDates
-import org.taktik.icure.utils.FuzzyDates.maxPossibleFuzzyNowInAllTimeZones
+import org.taktik.icure.utils.ServiceValueDateMonths
 
 @org.springframework.stereotype.Service
 @Profile("app")
@@ -23,10 +22,6 @@ class ServiceByDataOwnerCodeCodesFilter(
 	private val contactDAO: ContactDAO,
 	private val sessionLogic: SessionInformationProvider,
 ) : Filter<String, Service, ServiceByDataOwnerCodeCodesFilter> {
-	companion object {
-		private const val MAX_MONTHS = 24
-	}
-
 	override val entity get() = contactDAO.entityClass
 
 	override fun resolve(
@@ -39,9 +34,7 @@ class ServiceByDataOwnerCodeCodesFilter(
 		val filterVersion = filter.filterVersion ?: VersionFiltering.ANY
 		val searchKeys = sessionLogic.getAllSearchKeysIfCurrentDataOwner(filter.dataOwnerId)
 
-		val monthRange = if (startValueDate != null) {
-			FuzzyDates.getMonthRange(startValueDate, endValueDate ?: maxPossibleFuzzyNowInAllTimeZones(), MAX_MONTHS)
-		} else null
+		val monthRange = ServiceValueDateMonths.monthRange(startValueDate, endValueDate)
 
 		if (monthRange != null) {
 			val emitted = mutableSetOf<String>()
