@@ -8,6 +8,9 @@ import org.taktik.icure.services.external.rest.v2.dto.specializations.Base64Stri
 import org.taktik.icure.services.external.rest.v2.dto.specializations.KeypairFingerprintV2StringDto
 import com.fasterxml.jackson.annotation.JsonFilter
 import org.taktik.icure.dto.annotations.filtering.ActiveField
+import org.taktik.icure.dto.annotations.filtering.Omit
+import org.taktik.icure.dto.annotations.filtering.SerializationPolicy
+import org.taktik.icure.dto.annotations.filtering.Since
 
 @JsonInclude(JsonInclude.Include.NON_DEFAULT)
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -91,6 +94,24 @@ the exchange data, without voiding the authenticity guarantee.""",
 	)
 	/** Base64 signature of the exchange data to ensure it was not tampered by third parties. */
 	@ActiveField val sharedSignature: Base64StringDto,
+	@param:Schema(
+		description = """Creation timestamp (unix epoch in ms), managed by the server: any value provided by the client is ignored.""",
+	)
+	/** Server-managed creation timestamp (unix epoch in ms). Null for exchange data created before this field was introduced. */
+	@SerializationPolicy(
+		Since("2.0.0", Omit::class),
+		Since("2.19.0", ActiveField::class),
+	)
+	val created: Long? = null,
+	@param:Schema(
+		description = """Timestamp (unix epoch in ms) of the last modification, including creation, managed by the server: any value provided by the client is ignored.""",
+	)
+	/** Server-managed timestamp (unix epoch in ms) of the last modification, including creation. */
+	@SerializationPolicy(
+		Since("2.0.0", Omit::class),
+		Since("2.19.0", ActiveField::class),
+	)
+	val modified: Long? = null,
 	/** Hard delete (unix epoch in ms) timestamp of the object. */
 	override val deletionDate: Long? = null,
 ) : StoredDocumentDto {
