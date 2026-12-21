@@ -158,6 +158,17 @@ data class ExchangeData(
 	 * for the delegator.
 	 */
 	val sharedSignature: Base64String?,
+	/**
+	 * Server-managed creation timestamp (unix epoch in ms): any value provided by the client is ignored.
+	 * Null for exchange data created before this field was introduced.
+	 */
+	val created: Long? = null,
+	/**
+	 * Server-managed timestamp (unix epoch in ms) of the last modification of this exchange data, including its creation:
+	 * any value provided by the client is ignored. Allows clients to find exchange data that was created or modified
+	 * after a certain moment. Null for exchange data not modified since this field was introduced.
+	 */
+	val modified: Long? = null,
 	@param:JsonProperty("deleted") override val deletionDate: Long? = null,
 	@param:JsonProperty("_revs_info") override val revisionsInfo: List<RevisionInfo>? = null,
 	@param:JsonProperty("_conflicts") override val conflicts: List<String>? = null,

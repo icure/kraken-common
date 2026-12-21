@@ -95,6 +95,24 @@ open class ExchangeDataLogicImpl(
 		)
 	}
 
+	override fun findExchangeDataByParticipantModifiedAfter(
+		dataOwnerId: String,
+		filterRecipients: List<String?>,
+		since: Long,
+		paginationOffset: PaginationOffset<ComplexKey>,
+	): Flow<PaginationElement> = flow {
+		emitAll(
+			exchangeDataDAO
+				.findExchangeDataByParticipantModifiedAfter(
+					datastoreInstanceProvider.getInstanceAndGroup(),
+					dataOwnerId,
+					filterRecipients,
+					since,
+					paginationOffset.limitIncludingKey(),
+				).toPaginatedFlow<ExchangeData>(paginationOffset.limit),
+		)
+	}
+
 	override fun findExchangeDataByDelegatorDelegatePair(
 		delegatorId: String,
 		delegateId: String,
@@ -129,11 +147,25 @@ open class ExchangeDataLogicImpl(
 		}
 	}
 
-	protected suspend fun validateModifyExchangeData(datastoreInfo: IDatastoreInformation, updatedExchangeData: ExchangeData) {
-		validateModifyExchangeData(updatedExchangeData, exchangeDataDAO.get(datastoreInfo, updatedExchangeData.id))
-	}
+	/**
+	 * Keeps the stored creation timestamp of exchange data being modified, ignoring any value provided by the client.
+	 * The modified timestamp is set by the DAO on every write.
+	 */
+	protected fun ExchangeData.withStoredCreationTimestamp(original: ExchangeData): ExchangeData =
+		copy(created = original.created)
 
-	protected fun validateModifyExchangeData(updatedExchangeData: ExchangeData, original: ExchangeData?) {
+	/**
+	 * Validates a modification of exchange data.
+	 * @return the stored version of the exchange data being modified.
+	 */
+	protected suspend fun validateModifyExchangeData(datastoreInfo: IDatastoreInformation, updatedExchangeData: ExchangeData): ExchangeData =
+		validateModifyExchangeData(updatedExchangeData, exchangeDataDAO.get(datastoreInfo, updatedExchangeData.id))
+
+	/**
+	 * Validates a modification of exchange data against its stored version [original].
+	 * @return [original], once verified to exist.
+	 */
+	protected fun validateModifyExchangeData(updatedExchangeData: ExchangeData, original: ExchangeData?): ExchangeData {
 		if (original == null) throw NotFoundRequestException(
 			"Can't find exchange data ${updatedExchangeData.id}",
 		)
@@ -147,12 +179,13 @@ open class ExchangeDataLogicImpl(
 		require(updatedExchangeData.exchangeDataGroupId == original.exchangeDataGroupId) {
 			"Can't modify exchange data group id"
 		}
+		return original
 	}
 
 	override suspend fun modifyExchangeData(exchangeData: ExchangeData): ExchangeData {
 		val datastoreInfo = datastoreInstanceProvider.getInstanceAndGroup()
-		validateModifyExchangeData(datastoreInfo, exchangeData)
-		return checkNotNull(exchangeDataDAO.save(datastoreInfo, exchangeData)) {
+		val original = validateModifyExchangeData(datastoreInfo, exchangeData)
+		return checkNotNull(exchangeDataDAO.save(datastoreInfo, exchangeData.withStoredCreationTimestamp(original))) {
 			"Exchange data modification returned null"
 		}
 	}
@@ -177,11 +210,13 @@ open class ExchangeDataLogicImpl(
 			.getEntities(datastoreInfo, exchangeDatas.map { it.id })
 			.toList()
 			.associateBy { it.id }
-		exchangeDatas.forEach { validateModifyExchangeData(it, originals[it.id]) }
+		val validatedExchangeDatas = exchangeDatas.map {
+			it.withStoredCreationTimestamp(validateModifyExchangeData(it, originals[it.id]))
+		}
 		emitAll(
 			exchangeDataDAO.saveBulk(
 				datastoreInfo,
-				exchangeDatas,
+				validatedExchangeDatas,
 			).filterSuccessfulUpdates()
 		)
 	}

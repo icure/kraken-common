@@ -7,6 +7,7 @@ package org.taktik.icure.services.external.rest.v2.controllers.support
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.tags.Tag
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -42,6 +43,7 @@ import org.taktik.icure.services.external.rest.v2.dto.requests.ExchangeDataPiece
 import org.taktik.icure.services.external.rest.v2.mapper.ExchangeDataV2Mapper
 import org.taktik.icure.services.external.rest.v2.mapper.requests.ExchangeDataPieceCreationRequestV2Mapper
 import org.taktik.icure.utils.FluxString
+import org.taktik.icure.utils.JsonString
 import org.taktik.icure.utils.injectReactorContext
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
@@ -143,6 +145,38 @@ class ExchangeDataController(
 		val paginationOffset = PaginationOffset<String>(limit ?: paginationConfig.defaultLimit, startDocumentId)
 		return exchangeDataService
 			.findExchangeDataByParticipant(dataOwnerId, paginationOffset)
+			.mapElements<ExchangeData, ExchangeDataDto>(exchangeDataMapper::map)
+			.asPaginatedFlux()
+	}
+
+	@Operation(
+		summary = "Get exchange data with a specific participant, created or modified at or after a certain time",
+		description = "Returns the exchange data where the data owner is delegator and/or delegate, whose recipient is one of " +
+			"`recipients`, and whose modification timestamp (or creation timestamp, or 0 for exchange data created before the " +
+			"introduction of the timestamps) is greater than or equal to `since`. The recipients are a json array: null matches " +
+			"the exchange data that has no recipient, that is the exchange data that is not a piece of exchange data for a " +
+			"simple-type data owner group, and a data owner id matches the pieces for that recipient. Results are grouped by " +
+			"recipient, in the order of `recipients`, and sorted by timestamp within each recipient; pass the same `recipients` to get the following pages. The timestamps are " +
+			"assigned before the exchange data is stored, so callers should query with some safety margin from the latest " +
+			"timestamp they have seen.",
+	)
+	@GetMapping("/byParticipant/modifiedAfter")
+	fun getExchangeDataByParticipantModifiedAfter(
+		@RequestParam(required = true) dataOwnerId: String,
+		@Parameter(description = "Json array of the recipients of the exchange data to get, null for exchange data without recipient") @RequestParam(required = true) recipients: String,
+		@Parameter(description = "Unix epoch timestamp in ms") @RequestParam(required = true) since: Long,
+		@Parameter(description = "The start key for pagination") @RequestParam(required = false) startKey: JsonString?,
+		@RequestParam(required = false) startDocumentId: String?,
+		@RequestParam(required = false) limit: Int?,
+	): PaginatedFlux<ExchangeDataDto> {
+		val paginationOffset = PaginationOffset(
+			startKey?.let { objectMapper.readValue<ComplexKey>(it) },
+			startDocumentId,
+			null,
+			limit ?: paginationConfig.defaultLimit,
+		)
+		return exchangeDataService
+			.findExchangeDataByParticipantModifiedAfter(dataOwnerId, recipients.toFilterRecipients(objectMapper), since, paginationOffset)
 			.mapElements<ExchangeData, ExchangeDataDto>(exchangeDataMapper::map)
 			.asPaginatedFlux()
 	}

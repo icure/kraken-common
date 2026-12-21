@@ -35,7 +35,9 @@ import org.taktik.icure.entities.dao.IdWithValue
 import org.taktik.icure.pagination.PaginatedFlux
 import org.taktik.icure.pagination.asPaginatedFlux
 import org.taktik.icure.pagination.mapElements
+import org.taktik.icure.entities.MaintenanceTask
 import org.taktik.icure.services.external.rest.v2.dto.IcureStubDto
+import org.taktik.icure.services.external.rest.v2.dto.IdWithRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsAndRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsDto
 import org.taktik.icure.services.external.rest.v2.dto.MaintenanceTaskDto
@@ -45,6 +47,8 @@ import org.taktik.icure.services.external.rest.v2.dto.dao.IdWithValueDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.CustomFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.chain.FilterChain
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.EntityBulkShareResultDto
 import org.taktik.icure.services.external.rest.v2.mapper.IdWithRevV2Mapper
@@ -94,6 +98,17 @@ class MaintenanceTaskController(
 		)
 	}
 
+	@Operation(summary = "Create a maintenance task and notify the given data owners")
+	@PostMapping("/withNotifications")
+	fun createMaintenanceTaskWithNotifications(
+		@RequestBody maintenanceTask: EntityWithNotificationsDto<MaintenanceTaskDto>,
+	): Mono<MaintenanceTaskDto> = mono {
+		maintenanceTaskService.createMaintenanceTask(
+			maintenanceTask.entity.toEntity(),
+			maintenanceTask.notify
+		).toDto()
+	}
+
 	@Operation(summary = "Deletes multiple MaintenanceTasks")
 	@PostMapping("/delete/batch")
 	fun deleteMaintenanceTasks(
@@ -103,6 +118,19 @@ class MaintenanceTaskController(
 			maintenanceTaskIds.ids.map { IdAndRev(it, null) },
 		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectReactorContext()
+
+	@Operation(summary = "Delete maintenance tasks in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/delete/batch")
+	fun deleteMaintenanceTasksWithNotifications(
+		@RequestBody maintenanceTasks: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<DocIdentifierDto> = flow {
+		emitAll(
+			maintenanceTaskService.deleteMaintenanceTasks(
+				maintenanceTasks.map { idWithRevV2Mapper.map(it.entity) },
+				maintenanceTasks.associate { it.entity.id to it.notify },
+			).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) },
+		)
+	}.injectReactorContext()
 
 	@Operation(summary = "Deletes a multiple MaintenanceTasks if they match the provided revs")
 	@PostMapping("/delete/batch/withrev")
@@ -125,12 +153,38 @@ class MaintenanceTaskController(
 		}
 	}
 
+	@Operation(summary = "Delete a maintenance task and notify the given data owners")
+	@PostMapping("/withNotifications/delete")
+	fun deleteMaintenanceTaskWithNotifications(
+		@RequestBody maintenanceTask: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<DocIdentifierDto> = mono {
+		maintenanceTaskService.deleteMaintenanceTask(
+			maintenanceTask.entity.id,
+			maintenanceTask.entity.rev,
+			maintenanceTask.notify,
+		).let {
+			docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev))
+		}
+	}
+
 	@PostMapping("/undelete/{maintenanceTaskId}")
 	fun undeleteMaintenanceTask(
 		@PathVariable maintenanceTaskId: String,
 		@RequestParam(required = true) rev: String,
 	): Mono<MaintenanceTaskDto> = mono {
 		maintenanceTaskV2Mapper.map(maintenanceTaskService.undeleteMaintenanceTask(maintenanceTaskId, rev))
+	}
+
+	@Operation(summary = "Undelete a maintenance task and notify the given data owners")
+	@PostMapping("/withNotifications/undelete")
+	fun undeleteMaintenanceTaskWithNotifications(
+		@RequestBody maintenanceTask: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<MaintenanceTaskDto> = mono {
+		maintenanceTaskService.undeleteMaintenanceTask(
+			maintenanceTask.entity.id,
+			requireNotNull(maintenanceTask.entity.rev) { "The rev of the maintenance task to undelete is required" },
+			maintenanceTask.notify,
+		).toDto()
 	}
 
 	@DeleteMapping("/purge/{maintenanceTaskId}")
@@ -179,6 +233,16 @@ class MaintenanceTaskController(
 			?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "MaintenanceTask modification failed.")
 	}
 
+	@Operation(summary = "Modify a maintenance task and notify the given data owners")
+	@PutMapping("/withNotifications")
+	fun modifyMaintenanceTaskWithNotifications(
+		@RequestBody maintenanceTask: EntityWithNotificationsDto<MaintenanceTaskDto>,
+	): Mono<MaintenanceTaskDto> = mono {
+		maintenanceTaskService.modifyMaintenanceTask(maintenanceTask.entity.toEntity(), maintenanceTask.notify)
+			?.toDto()
+			?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "MaintenanceTask modification failed.")
+	}
+
 	@Operation(
 		summary = "Filter maintenanceTasks for the current user (HcParty) ",
 		description = "Returns a list of maintenanceTasks along with next start keys and Document ID. If the nextStartKey is Null it means that this is the last page.",
@@ -219,6 +283,19 @@ class MaintenanceTaskController(
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
+	@Operation(summary = "Share maintenance tasks in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdate")
+	fun bulkShareWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<MaintenanceTaskDto>> = flow {
+		emitAll(
+			maintenanceTaskService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
 	@Operation(description = "Shares one or more maintenance tasks with one or more data owners but does not return the updated entity.")
 	@PutMapping("/bulkSharedMetadataUpdateMinimal")
 	fun bulkShareMinimal(
@@ -240,4 +317,21 @@ class MaintenanceTaskController(
 	).mapElements<IdWithValue, IdWithValueDto> {
 		idWithValueV2Mapper.map(it)
 	}.asPaginatedFlux()
+
+	@Operation(summary = "Share maintenance tasks in bulk without returning them and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdateMinimal")
+	fun bulkShareMinimalWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<Nothing>> = flow {
+		emitAll(
+			maintenanceTaskService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it).minimal() },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
+	private fun MaintenanceTaskDto.toEntity(): MaintenanceTask = maintenanceTaskV2Mapper.map(this)
+
+	private fun MaintenanceTask.toDto(): MaintenanceTaskDto = maintenanceTaskV2Mapper.map(this)
 }

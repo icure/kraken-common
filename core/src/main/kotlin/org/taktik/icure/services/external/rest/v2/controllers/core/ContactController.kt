@@ -48,6 +48,7 @@ import org.taktik.icure.pagination.asPaginatedFlux
 import org.taktik.icure.pagination.mapElements
 import org.taktik.icure.services.external.rest.v2.dto.ContactDto
 import org.taktik.icure.services.external.rest.v2.dto.IcureStubDto
+import org.taktik.icure.services.external.rest.v2.dto.IdWithRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsAndRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsDto
 import org.taktik.icure.services.external.rest.v2.dto.PaginatedDocumentKeyIdPair
@@ -62,6 +63,8 @@ import org.taktik.icure.services.external.rest.v2.dto.embed.ContentDto
 import org.taktik.icure.services.external.rest.v2.dto.embed.ServiceDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.chain.FilterChain
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.EntityBulkShareResultDto
 import com.icure.cardinal.customentities.config.StandardRootEntitiesExtensionConfig
@@ -192,6 +195,17 @@ class ContactController(
 	): Mono<ContactDto> = mono {
 		val contact = contactService.createContact(c.toDomain())
 		contact.toDto()
+	}
+
+	@Operation(summary = "Create a contact and notify the given data owners")
+	@PostMapping("/withNotifications")
+	fun createContactWithNotifications(
+		@RequestBody contact: EntityWithNotificationsDto<ContactDto>,
+	): Mono<ContactDto> = mono {
+		contactService.createContact(
+			contact.entity.toDomain(),
+			contact.notify
+		).toDto()
 	}
 
 	@Operation(summary = "Get a contact")
@@ -449,6 +463,19 @@ class ContactController(
 		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectCachedReactorContext(reactorCacheInjector, 100)
 
+	@Operation(summary = "Delete contacts in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/delete/batch")
+	fun deleteContactsWithNotifications(
+		@RequestBody contacts: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<DocIdentifierDto> = flow {
+		emitAll(
+			contactService.deleteContacts(
+				contacts.map { idWithRevV2Mapper.map(it.entity) },
+				contacts.associate { it.entity.id to it.notify },
+			).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) },
+		)
+	}.injectReactorContext()
+
 	@Operation(summary = "Delete multiple Contacts if they match the provided revs")
 	@PostMapping("/delete/batch/withrev")
 	fun deleteContactsWithRev(
@@ -470,12 +497,34 @@ class ContactController(
 		}
 	}
 
+	@Operation(summary = "Delete a contact and notify the given data owners")
+	@PostMapping("/withNotifications/delete")
+	fun deleteContactWithNotifications(
+		@RequestBody contact: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<DocIdentifierDto> = mono {
+		contactService.deleteContact(contact.entity.id, contact.entity.rev, contact.notify).let {
+			docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev))
+		}
+	}
+
 	@PostMapping("/undelete/{contactId}")
 	fun undeleteContact(
 		@PathVariable contactId: String,
 		@RequestParam(required = true) rev: String,
 	): Mono<ContactDto> = reactorCacheInjector.monoWithCachedContext(10) {
 		contactService.undeleteContact(contactId, rev).toDto()
+	}
+
+	@Operation(summary = "Undelete a contact and notify the given data owners")
+	@PostMapping("/withNotifications/undelete")
+	fun undeleteContactWithNotifications(
+		@RequestBody contact: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<ContactDto> = mono {
+		contactService.undeleteContact(
+			contact.entity.id,
+			requireNotNull(contact.entity.rev) { "The rev of the contact to undelete is required" },
+			contact.notify,
+		).toDto()
 	}
 
 	@PostMapping("/undelete/batch")
@@ -486,6 +535,19 @@ class ContactController(
 			contactIds.ids.map(idWithRevV2Mapper::map),
 		).toDto()
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Undelete contacts in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/undelete/batch")
+	fun undeleteContactsWithNotifications(
+		@RequestBody contacts: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<ContactDto> = flow {
+		emitAll(
+			contactService.undeleteContacts(
+				contacts.map { idWithRevV2Mapper.map(it.entity) },
+				contacts.associate { it.entity.id to it.notify },
+			).map { it.toDto() },
+		)
+	}.injectReactorContext()
 
 
 	@DeleteMapping("/purge/{contactId}")
@@ -513,6 +575,14 @@ class ContactController(
 		contactService.modifyContact(contactDto.toDomain()).toDto()
 	}
 
+	@Operation(summary = "Modify a contact and notify the given data owners")
+	@PutMapping("/withNotifications")
+	fun modifyContactWithNotifications(
+		@RequestBody contact: EntityWithNotificationsDto<ContactDto>,
+	): Mono<ContactDto> = mono {
+		contactService.modifyContact(contact.entity.toDomain(), contact.notify).toDto()
+	}
+
 	@Operation(summary = "Modify a batch of contacts", description = "Returns the modified contacts.")
 	@PutMapping("/batch")
 	fun modifyContacts(
@@ -522,6 +592,18 @@ class ContactController(
 		emitAll(contacts.toDto())
 	}.injectCachedReactorContext(reactorCacheInjector, 100)
 
+	@Operation(summary = "Modify contacts in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/batch")
+	fun modifyContactsWithNotifications(
+		@RequestBody contacts: List<EntityWithNotificationsDto<ContactDto>>,
+	): Flux<ContactDto> = flow {
+		val modifiedContacts = contactService.modifyContacts(
+			contacts.map { it.entity }.toDomain(),
+			contacts.associate { it.entity.id to it.notify },
+		)
+		emitAll(modifiedContacts.map { it.toDto() })
+	}.injectReactorContext()
+
 	@Operation(summary = "Create a batch of contacts", description = "Returns the modified contacts.")
 	@PostMapping("/batch")
 	fun createContacts(
@@ -529,6 +611,18 @@ class ContactController(
 	): Flux<ContactDto> = flow {
 		val contacts = contactService.createContacts(contactDtos.toDomain())
 		emitAll(contacts.toDto())
+	}.injectReactorContext()
+
+	@Operation(summary = "Create contacts in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/batch")
+	fun createContactsWithNotifications(
+		@RequestBody contacts: List<EntityWithNotificationsDto<ContactDto>>,
+	): Flux<ContactDto> = flow {
+		val createdContacts = contactService.createContacts(
+			contacts.map { it.entity }.toDomain(),
+			contacts.associate { it.entity.id to it.notify },
+		)
+		emitAll(createdContacts.map { it.toDto() })
 	}.injectReactorContext()
 
 	@Operation(
@@ -672,6 +766,20 @@ class ContactController(
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
+	@Operation(summary = "Share contacts in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdate")
+	fun bulkShareWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<ContactDto>> = flow {
+		val versionCtx = cardinalVersionConfig.getMappingContextForCurrentUser()
+		emitAll(
+			contactService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it, versionCtx) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
 	@Operation(description = "Shares one or more contacts with one or more data owners but does not return the updated entity.")
 	@PutMapping("/bulkSharedMetadataUpdateMinimal")
 	fun bulkShareMinimal(
@@ -683,6 +791,20 @@ class ContactController(
 				.bulkShareOrUpdateMetadata(
 					entityShareOrMetadataUpdateRequestV2Mapper.map(request),
 				).map { bulkShareResultV2Mapper.map(it, versionCtx).minimal() },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
+	@Operation(summary = "Share contacts in bulk without returning them and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdateMinimal")
+	fun bulkShareMinimalWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<Nothing>> = flow {
+		val versionCtx = cardinalVersionConfig.getMappingContextForCurrentUser()
+		emitAll(
+			contactService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it, versionCtx).minimal() },
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
