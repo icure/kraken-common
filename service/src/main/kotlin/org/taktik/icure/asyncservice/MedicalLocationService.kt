@@ -5,7 +5,6 @@
 package org.taktik.icure.asyncservice
 
 import kotlinx.coroutines.flow.Flow
-import org.springframework.security.access.AccessDeniedException
 import org.taktik.couchdb.entity.IdAndRev
 import org.taktik.icure.asyncservice.base.EntityWithFilterService
 import org.taktik.icure.db.PaginationOffset
@@ -62,7 +61,7 @@ interface MedicalLocationService : EntityWithFilterService<MedicalLocation> {
 //     * @return the restored entity
 //     */
 //    suspend fun undeleteMedicalLocation(id: String, rev: String): MedicalLocation
-	suspend fun getMedicalLocation(medicalLocation: String): MedicalLocation?
+	suspend fun getMedicalLocation(medicalLocationId: String): MedicalLocation?
 
 	/**
 	 * Retrieve one or more [MedicalLocation]s based on their [MedicalLocation.id]s.
