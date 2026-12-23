@@ -148,7 +148,7 @@ interface UserService : EntityWithConflictResolutionService<User>, EntityWithFil
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
 	suspend fun deleteUser(id: String, rev: String?): User
-	fun deleteUsers(userIds: List<IdAndRev>): Flow<DocIdentifier>
+	fun deleteUsers(userIds: List<IdAndRev>): Flow<User>
 
 	/**
 	 * Deletes an entity.

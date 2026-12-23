@@ -232,7 +232,7 @@ class UserController(
 		@RequestBody userIds: ListOfIdsAndRevDto
 	): Flux<DocIdentifierDto> = userService.deleteUsers(
 			userIds.ids.map(idWithRevV2Mapper::map)
-		).map(docIdentifierV2Mapper::map)
+		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectCachedReactorContext(reactorCacheInjector, 100)
 
 	@PostMapping("/undelete/{userId}")
