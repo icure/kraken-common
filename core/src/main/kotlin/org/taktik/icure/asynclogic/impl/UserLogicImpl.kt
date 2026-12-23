@@ -455,9 +455,9 @@ open class UserLogicImpl(
 	 * in a way that would wait for a hold (see [doCreateOrModifyUsers]): if [throwOnRefusal] an exception is thrown,
 	 * otherwise they are removed from [users].
 	 *
-	 * @param existingUsers the users as saved: only the values changed from them are checked. Empty for undeletions:
-	 * an undeleted user takes all its identifiers again, and another user may have taken them while it was deleted
-	 * (the views of the group database leave out deleted users).
+	 * @param existingUsers the users as saved, by id: only the values changed from them are checked. Except for a user
+	 * undeleted, by an undeletion or by a modification: it takes all its identifiers again, and another user may have
+	 * taken them while it was deleted (the views of the group database leave out deleted users), so all are checked.
 	 */
 	private suspend fun checkOrFilterIdentifiers(
 		datastoreInformation: IDatastoreInformation,
@@ -467,11 +467,13 @@ open class UserLogicImpl(
 		now: Instant,
 		configuration: SecurityAndValidationConfiguration,
 	) {
+		val undeletedUserIds = users.filter { it.deletionDate == null && existingUsers[it.id]?.deletionDate != null }.mapTo(mutableSetOf()) { it.id }
+		val usersHoldingIdentifiers = existingUsers - undeletedUserIds
 		// Each field is compared with the same field of the other users and, if crossFieldIdentifierUniqueness, with the
 		// other field too: login looks up an identifier both as a login and as an email. A single query per view, for
 		// all the values to check.
-		val changedEmails = changedValues(users, existingUsers) { it.email }
-		val changedLogins = changedValues(users, existingUsers) { it.effectiveLogin() }
+		val changedEmails = changedValues(users, usersHoldingIdentifiers) { it.email }
+		val changedLogins = changedValues(users, usersHoldingIdentifiers) { it.effectiveLogin() }
 		val crossField = configuration.crossFieldIdentifierUniqueness
 		val emailHolders = findHolders(changedEmails, changedLogins.takeIf { crossField }) {
 			userDAO.findUsedEmails(datastoreInformation, it).toList() +
@@ -490,7 +492,7 @@ open class UserLogicImpl(
 		checkOrFilterDuplicates(users, throwOnRefusal, UniqueFieldType.Login, changedLogins) { login ->
 			loginHolders[login].orEmpty() + (if (crossField) emailHolders[login].orEmpty() else emptyList())
 		}
-		checkOrFilterDeferredChanges(datastoreInformation, users, existingUsers, throwOnRefusal, now)
+		checkOrFilterDeferredChanges(datastoreInformation, users, usersHoldingIdentifiers, throwOnRefusal, now)
 	}
 
 	/**
@@ -823,7 +825,7 @@ open class UserLogicImpl(
 	): User {
 		if (user.deletionDate == null) return userDAO.unRemove(datastoreInformation, user)
 		// Checked as it will be saved, not deleted: saving a user as deleted is never refused
-		checkOrFilterIdentifiers(datastoreInformation, mutableListOf(user.copy(deletionDate = null)), emptyMap(), throwOnRefusal = true, now, configuration)
+		checkOrFilterIdentifiers(datastoreInformation, mutableListOf(user.copy(deletionDate = null)), mapOf(user.id to user), throwOnRefusal = true, now, configuration)
 		val preparedUndeletion = prepareUndeletion(user)
 		secretsChangeValidator.isValidChanges(datastoreInformation, preparedUndeletion.secretsChanges, now).failureOrNull?.let {
 			throw SecretsChangeRefusedException(it, user.id)
@@ -850,7 +852,7 @@ open class UserLogicImpl(
 		ensureIdentifiersAreUniqueInBatch(deletedUsers, configuration)
 		// Checked as they will be saved, not deleted: saving a user as deleted is never refused
 		val undeletableUserIds = deletedUsers.mapTo(mutableListOf()) { it.copy(deletionDate = null) }.also {
-			checkOrFilterIdentifiers(datastoreInformation, it, emptyMap(), throwOnRefusal = false, now, configuration)
+			checkOrFilterIdentifiers(datastoreInformation, it, deletedUsers.associateBy { user -> user.id }, throwOnRefusal = false, now, configuration)
 		}.mapTo(mutableSetOf()) { it.id }
 		val preparedUndeletions = deletedUsers.filter { it.id in undeletableUserIds }.map { prepareUndeletion(it) }
 		// A single call for all the users, so that the validator can fetch what it needs at once
