@@ -39,6 +39,13 @@ interface SecurityAndValidationConfiguration {
 	 * Mobile phones are never compared.
 	 */
 	val crossFieldIdentifierUniqueness: Boolean
+
+	/**
+	 * If true, users of the group can log in with their mobile phone, and every lookup of a user by identifier also
+	 * searches mobile phones. Otherwise a mobile phone is only a contact field (verification, SMS), never used to find
+	 * a user. Mobile phones are never unique, so users may share one in any case (ADR 12, decision 10).
+	 */
+	val mobilePhoneLogin: Boolean
 }
 
 /**
@@ -54,6 +61,8 @@ open class StandardSecurityAndValidationConfiguration : SecurityAndValidationCon
 	override val fillMissingHealthElementId: Boolean = false
 
 	override val crossFieldIdentifierUniqueness: Boolean = true
+
+	override val mobilePhoneLogin: Boolean = false
 }
 
 /**
@@ -79,6 +88,8 @@ open class LegacySecurityAndValidationConfiguration : SecurityAndValidationConfi
 	override val fillMissingHealthElementId: Boolean = true
 
 	override val crossFieldIdentifierUniqueness: Boolean = true
+
+	override val mobilePhoneLogin: Boolean = true
 }
 
 /**
