@@ -39,6 +39,7 @@ import org.taktik.icure.entities.security.AuthenticationToken
 import org.taktik.icure.exceptions.ConflictRequestException
 import org.taktik.icure.exceptions.DuplicateUserException
 import org.taktik.icure.exceptions.DuplicateUserException.UniqueFieldType
+import org.taktik.icure.exceptions.IdentifierChangeRefusedException
 import org.taktik.icure.exceptions.NonRespectedUnicityException
 import org.taktik.icure.exceptions.NotFoundRequestException
 import org.taktik.icure.exceptions.SecretsChangeRefusedException
@@ -47,6 +48,7 @@ import org.taktik.icure.pagination.limitIncludingKey
 import org.taktik.icure.pagination.toPaginatedFlow
 import org.taktik.icure.security.credentials.SecretType
 import org.taktik.icure.security.credentials.SecretValidator
+import org.taktik.icure.security.user.ExternallyHeldIdentifiers
 import org.taktik.icure.security.user.GlobalUserUpdater
 import org.taktik.icure.security.user.SecretsChangeValidator
 import org.taktik.icure.security.user.UserEnhancer
@@ -68,6 +70,7 @@ open class UserLogicImpl(
 	private val globalUserUpdater: GlobalUserUpdater,
 	userMerger: Merger<User>,
 	private val secretsChangeValidator: SecretsChangeValidator,
+	private val externallyHeldIdentifiers: ExternallyHeldIdentifiers,
 ) : GenericLogicImpl<User, UserDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	ConflictResolutionLogic<User> by ConflictResolutionLogicImpl(userDAO, userMerger, datastoreInstanceProvider),
 	UserLogic {
@@ -361,7 +364,11 @@ open class UserLogicImpl(
 	 * - To check that no other user of the group already has the login or the email of a user, in the same field or, if
 	 * [SecurityAndValidationConfiguration.crossFieldIdentifierUniqueness] is enabled, in the other one (ADR 12,
 	 * decision 10). Mobile phones are not unique. Users of [users] are also compared with each other, before any request:
-	 * a conflict between them refuses all of them with an [IllegalArgumentException], whatever [throwOnRefusal].
+	 * a conflict between them refuses all of them with an [IllegalArgumentException], whatever [throwOnRefusal]. The
+	 * values held outside the group database ([ExternallyHeldIdentifiers]: released and still held, reserved, or of
+	 * deleted users) count as taken too, except by the user holding them.
+	 * - To check that each change of login, email or mobile phone can be applied right away, without waiting for a hold
+	 * to end ([ExternallyHeldIdentifiers.findDeferredChanges]). Saving a user as deleted is never refused.
 	 * - To remove all the system fields that do not belong to the user (roles, permissions, application tokens).
 	 * - To hash the password, if set.
 	 * - To remove tokens already past their end (never usable again).
@@ -370,10 +377,11 @@ open class UserLogicImpl(
 	 * - To check that the secrets set respect the limits (ADR 12, decision 6), on creation as on modification.
 	 * - To create the user.
 	 *
-	 * @param throwOnRefusal what to do with a user that is refused (login or email held by another user of the group, change to the
-	 * secrets of a deleted user, limits on secrets): if true an exception is thrown (a [DuplicateUserException] or
-	 * [NonRespectedUnicityException] for duplicates, a [SecretsChangeRefusedException] for the limits), as for a single
-	 * user; otherwise the user is left out and the others are saved, as for batches.
+	 * @param throwOnRefusal what to do with a user that is refused (login or email held by another user of the group,
+	 * change of an identifier that would wait for a hold, change to the secrets of a deleted user, limits on secrets): if
+	 * true an exception is thrown (a [DuplicateUserException] or [NonRespectedUnicityException] for duplicates, an
+	 * [IdentifierChangeRefusedException] for a change that would wait, a [SecretsChangeRefusedException] for the limits
+	 * on secrets), as for a single user; otherwise the user is left out and the others are saved, as for batches.
 	 * @param now the instant of the change (see [secretsChangeInstant]), to give also to the [GlobalUserUpdater].
 	 * @param configuration the configuration of the group the users are saved in.
 	 */
@@ -395,27 +403,7 @@ open class UserLogicImpl(
 				}.orEmpty()
 		users.forEach { validateUser(it, existingUsers[it.id]) }
 		val nonDuplicateUsers = users.toMutableList()
-		// Each field is compared with the same field of the other users and, if crossFieldIdentifierUniqueness, with the
-		// other field too: login looks up an identifier both as a login and as an email. A single query per view, for
-		// all the values to check.
-		val changedEmails = changedValues(users, existingUsers) { it.email }
-		val changedLogins = changedValues(users, existingUsers) { it.effectiveLogin() }
-		val crossField = configuration.crossFieldIdentifierUniqueness
-		val emailHolders = findHolders(changedEmails, changedLogins.takeIf { crossField }) {
-			userDAO.findUsedEmails(datastoreInformation, it)
-		}
-		val loginHolders = findHolders(changedLogins, changedEmails.takeIf { crossField }) {
-			userDAO.findUsedUsernames(datastoreInformation, it)
-		}
-		// Email first: on a duplicate email the caller may notify the address's owner (kraken-cloud does it when
-		// registering patients and HCPs), on a duplicate login there is no one to notify.
-		checkOrFilterDuplicates(nonDuplicateUsers, throwOnRefusal, UniqueFieldType.Email, changedEmails) { email ->
-			emailHolders[email].orEmpty() + (if (crossField) loginHolders[email].orEmpty() else emptyList())
-		}
-		// The login as it will be saved, which defaults to the email or the mobile phone
-		checkOrFilterDuplicates(nonDuplicateUsers, throwOnRefusal, UniqueFieldType.Login, changedLogins) { login ->
-			loginHolders[login].orEmpty() + (if (crossField) emailHolders[login].orEmpty() else emptyList())
-		}
+		checkOrFilterIdentifiers(datastoreInformation, nonDuplicateUsers, existingUsers, throwOnRefusal, now, configuration)
 		nonDuplicateUsers
 			.map { user ->
 				fix(
@@ -423,8 +411,8 @@ open class UserLogicImpl(
 						.copy(
 							status = user.status ?: Users.Status.ACTIVE,
 							login = user.effectiveLogin(),
-							email = user.email?.takeIf { it.isNotBlank() },
-							mobilePhone = user.mobilePhone?.takeIf { it.isNotBlank() },
+							email = user.savedEmail(),
+							mobilePhone = user.savedMobilePhone(),
 							applicationTokens = emptyMap(),
 							authenticationTokens = user.authenticationTokens.withoutExpiredAt(now),
 						).hashPasswordAndTokens(secretValidator::encodeAndValidateSecretsIfNotHashed),
@@ -463,6 +451,49 @@ open class UserLogicImpl(
 	}
 
 	/**
+	 * Refuses the users of [users] taking a login or email held by another user of the group, or changing an identifier
+	 * in a way that would wait for a hold (see [doCreateOrModifyUsers]): if [throwOnRefusal] an exception is thrown,
+	 * otherwise they are removed from [users].
+	 *
+	 * @param existingUsers the users as saved: only the values changed from them are checked. Empty for undeletions:
+	 * an undeleted user takes all its identifiers again, and another user may have taken them while it was deleted
+	 * (the views of the group database leave out deleted users).
+	 */
+	private suspend fun checkOrFilterIdentifiers(
+		datastoreInformation: IDatastoreInformation,
+		users: MutableList<User>,
+		existingUsers: Map<String, User>,
+		throwOnRefusal: Boolean,
+		now: Instant,
+		configuration: SecurityAndValidationConfiguration,
+	) {
+		// Each field is compared with the same field of the other users and, if crossFieldIdentifierUniqueness, with the
+		// other field too: login looks up an identifier both as a login and as an email. A single query per view, for
+		// all the values to check.
+		val changedEmails = changedValues(users, existingUsers) { it.email }
+		val changedLogins = changedValues(users, existingUsers) { it.effectiveLogin() }
+		val crossField = configuration.crossFieldIdentifierUniqueness
+		val emailHolders = findHolders(changedEmails, changedLogins.takeIf { crossField }) {
+			userDAO.findUsedEmails(datastoreInformation, it).toList() +
+				externallyHeldIdentifiers.findHolders(datastoreInformation, ExternallyHeldIdentifiers.Field.Email, it, now)
+		}
+		val loginHolders = findHolders(changedLogins, changedEmails.takeIf { crossField }) {
+			userDAO.findUsedUsernames(datastoreInformation, it).toList() +
+				externallyHeldIdentifiers.findHolders(datastoreInformation, ExternallyHeldIdentifiers.Field.Login, it, now)
+		}
+		// Email first: on a duplicate email the caller may notify the address's owner (kraken-cloud does it when
+		// registering patients and HCPs), on a duplicate login there is no one to notify.
+		checkOrFilterDuplicates(users, throwOnRefusal, UniqueFieldType.Email, changedEmails) { email ->
+			emailHolders[email].orEmpty() + (if (crossField) loginHolders[email].orEmpty() else emptyList())
+		}
+		// The login as it will be saved, which defaults to the email or the mobile phone
+		checkOrFilterDuplicates(users, throwOnRefusal, UniqueFieldType.Login, changedLogins) { login ->
+			loginHolders[login].orEmpty() + (if (crossField) emailHolders[login].orEmpty() else emptyList())
+		}
+		checkOrFilterDeferredChanges(datastoreInformation, users, existingUsers, throwOnRefusal, now)
+	}
+
+	/**
 	 * The value of [field] of each user, as pairs of user id and value, for the users where it is set and changed from
 	 * [existingUsers]: an unchanged value is not checked, we trust it is still unique, and existing duplicates must not
 	 * prevent other changes to their users.
@@ -484,11 +515,45 @@ open class UserLogicImpl(
 	private suspend inline fun findHolders(
 		checkedValues: List<Pair<String, String>>,
 		otherCheckedValues: List<Pair<String, String>>?,
-		findUsers: (Collection<String>) -> Flow<UserDAO.UsedIdentifier>,
+		findUsers: (Collection<String>) -> List<UserDAO.UsedIdentifier>,
 	): Map<String, List<String>> {
 		val values = (checkedValues + otherCheckedValues.orEmpty()).mapTo(mutableSetOf()) { it.second }
 		if (values.isEmpty()) return emptyMap()
-		return findUsers(values).toList().groupBy({ it.value }, { it.userId })
+		return findUsers(values).groupBy({ it.value }, { it.userId })
+	}
+
+	/**
+	 * Refuses the users still in [users] changing their login, email or mobile phone (from [existingUsers], or setting
+	 * them on creation) in a way that would have to wait for a hold of the field to end
+	 * ([ExternallyHeldIdentifiers.findDeferredChanges]): if [throwOnRefusal] an [IdentifierChangeRefusedException] is
+	 * thrown, otherwise they are removed from [users]. Only the fields changed are checked, so a change pending from
+	 * elsewhere (a reservation) doesn't prevent other changes to the user. Users saved as deleted are not checked: a
+	 * deletion is never refused.
+	 */
+	private suspend fun checkOrFilterDeferredChanges(
+		datastoreInformation: IDatastoreInformation,
+		users: MutableList<User>,
+		existingUsers: Map<String, User>,
+		throwOnRefusal: Boolean,
+		now: Instant,
+	) {
+		val changes = users.filter { it.deletionDate == null }.flatMap { user ->
+			val existing = existingUsers[user.id]
+			listOf<Pair<ExternallyHeldIdentifiers.Field, (User) -> String?>>(
+				ExternallyHeldIdentifiers.Field.Login to { it.effectiveLogin() },
+				ExternallyHeldIdentifiers.Field.Email to { it.savedEmail() },
+				ExternallyHeldIdentifiers.Field.MobilePhone to { it.savedMobilePhone() },
+			).mapNotNull { (field, value) ->
+				val updated = value(user)
+				ExternallyHeldIdentifiers.IdentifierChange(user.id, field, updated).takeIf { updated != existing?.let(value) }
+			}
+		}
+		if (changes.isEmpty()) return
+		val deferred = externallyHeldIdentifiers.findDeferredChanges(datastoreInformation, changes, now)
+		if (deferred.isEmpty()) return
+		if (throwOnRefusal) throw IdentifierChangeRefusedException(deferred.first().field, deferred.first().userId)
+		val deferredUserIds = deferred.mapTo(mutableSetOf()) { it.userId }
+		users.removeAll { it.id in deferredUserIds }
 	}
 
 	/**
@@ -523,6 +588,13 @@ open class UserLogicImpl(
 	 * The login as it is saved: when missing it defaults to the email, then to the mobile phone.
 	 */
 	private fun User.effectiveLogin(): String? = login ?: email ?: mobilePhone
+
+	/**
+	 * The email and mobile phone as saved (see [doCreateOrModifyUsers]): blank values are removed.
+	 */
+	private fun User.savedEmail(): String? = email?.takeIf { it.isNotBlank() }
+
+	private fun User.savedMobilePhone(): String? = mobilePhone?.takeIf { it.isNotBlank() }
 
 	private val EMAIL_REGEX = Regex(".+@.+")
 	private val PHONE_REGEX = Regex("\\+?[0-9]{6,20}")
@@ -705,7 +777,12 @@ open class UserLogicImpl(
 		val datastoreInformation = getInstanceAndGroup()
 		val now = secretsChangeInstant()
 		return globalUserUpdater.tryUpdate(
-			doUndeleteUser(datastoreInformation, userDAO.getEntityWithExpectedRev(datastoreInformation, id, rev), now),
+			doUndeleteUser(
+				datastoreInformation,
+				userDAO.getEntityWithExpectedRev(datastoreInformation, id, rev),
+				now,
+				securityAndValidationConfigurationProvider.getCurrentConfiguration(),
+			),
 			now,
 		)
 	}
@@ -716,7 +793,14 @@ open class UserLogicImpl(
 			globalUserUpdater.tryingUpdates(
 				flow {
 					val datastoreInformation = getInstanceAndGroup()
-					emitAll(doUndeleteUsers(datastoreInformation, userDAO.getEntitiesWithExpectedRev(datastoreInformation, identifiers), now))
+					emitAll(
+						doUndeleteUsers(
+							datastoreInformation,
+							userDAO.getEntitiesWithExpectedRev(datastoreInformation, identifiers),
+							now,
+							securityAndValidationConfigurationProvider.getCurrentConfiguration(),
+						)
+					)
 				},
 				now,
 			)
@@ -724,11 +808,22 @@ open class UserLogicImpl(
 	}
 
 	/**
-	 * Undeletes [user], revoking any token it still holds, or throws a [SecretsChangeRefusedException] if this would
-	 * exceed the limits on secrets (see [prepareSave]).
+	 * Undeletes [user], revoking any token it still holds, or throws if another user of the group took one of its
+	 * identifiers while it was deleted (a [DuplicateUserException], see [checkOrFilterIdentifiers]), if getting them back
+	 * would wait for a hold (an [IdentifierChangeRefusedException]), or if this would exceed the limits on secrets (a
+	 * [SecretsChangeRefusedException], see [prepareSave]).
+	 *
+	 * @param configuration the configuration of the group of the user.
 	 */
-	protected suspend fun doUndeleteUser(datastoreInformation: IDatastoreInformation, user: User, now: Instant): User {
+	protected suspend fun doUndeleteUser(
+		datastoreInformation: IDatastoreInformation,
+		user: User,
+		now: Instant,
+		configuration: SecurityAndValidationConfiguration,
+	): User {
 		if (user.deletionDate == null) return userDAO.unRemove(datastoreInformation, user)
+		// Checked as it will be saved, not deleted: saving a user as deleted is never refused
+		checkOrFilterIdentifiers(datastoreInformation, mutableListOf(user.copy(deletionDate = null)), emptyMap(), throwOnRefusal = true, now, configuration)
 		val preparedUndeletion = prepareUndeletion(user)
 		secretsChangeValidator.isValidChanges(datastoreInformation, preparedUndeletion.secretsChanges, now).failureOrNull?.let {
 			throw SecretsChangeRefusedException(it, user.id)
@@ -737,16 +832,27 @@ open class UserLogicImpl(
 	}
 
 	/**
-	 * Undeletes [users], revoking any token they still hold, and leaving out those that would exceed the limits on
-	 * secrets (see [prepareSave]).
+	 * Undeletes [users], revoking any token they still hold, and leaving out those that would get back an identifier
+	 * another user of the group took while they were deleted, or that would wait for a hold, or that would exceed the
+	 * limits on secrets (see [doUndeleteUser]). Two of the users undeleted getting the same identifier refuse the whole
+	 * batch, as for creations: otherwise deleting a user, creating another with its identifier, deleting it too and
+	 * undeleting both at once would bring back two holders.
+	 *
+	 * @param configuration the configuration of the group of the users.
 	 */
 	protected fun doUndeleteUsers(
 		datastoreInformation: IDatastoreInformation,
 		users: Collection<User>,
 		now: Instant,
+		configuration: SecurityAndValidationConfiguration,
 	): Flow<User> = flow {
 		val (deletedUsers, notDeletedUsers) = users.partition { it.deletionDate != null }
-		val preparedUndeletions = deletedUsers.map { prepareUndeletion(it) }
+		ensureIdentifiersAreUniqueInBatch(deletedUsers, configuration)
+		// Checked as they will be saved, not deleted: saving a user as deleted is never refused
+		val undeletableUserIds = deletedUsers.mapTo(mutableListOf()) { it.copy(deletionDate = null) }.also {
+			checkOrFilterIdentifiers(datastoreInformation, it, emptyMap(), throwOnRefusal = false, now, configuration)
+		}.mapTo(mutableSetOf()) { it.id }
+		val preparedUndeletions = deletedUsers.filter { it.id in undeletableUserIds }.map { prepareUndeletion(it) }
 		// A single call for all the users, so that the validator can fetch what it needs at once
 		val results = if (preparedUndeletions.isEmpty()) emptyList() else secretsChangeValidator.isValidChanges(
 			datastoreInformation,

@@ -176,7 +176,9 @@ class UserController(
 			userV2Mapper.mapOmittingSecrets(user)
 		}.injectReactorContext()
 
-	@Operation(summary = "Get a user by his Email/Login", description = "General information about the user")
+	@Suppress("DEPRECATION")
+	@Deprecated("Takes the first user found with this email in the group, ignoring the ranking of users sharing it (ADR 12)")
+	@Operation(summary = "Get a user by his Email/Login", description = "General information about the user. Deprecated: takes the first user found with this email in the group, ignoring the ranking of users sharing it", deprecated = true)
 	@GetMapping("/byEmail/{email}")
 	fun getUserByEmail(
 		@PathVariable email: String,
@@ -190,7 +192,9 @@ class UserController(
 		userV2Mapper.mapOmittingSecrets(user)
 	}
 
-	@Operation(summary = "Get a user by his Phone Number/Login", description = "General information about the user")
+	@Suppress("DEPRECATION")
+	@Deprecated("Takes the first user found with this phone number in the group, ignoring the ranking of users sharing it (ADR 12)")
+	@Operation(summary = "Get a user by his Phone Number/Login", description = "General information about the user. Deprecated: takes the first user found with this phone number in the group, ignoring the ranking of users sharing it", deprecated = true)
 	@GetMapping("/byPhoneNumber/{phoneNumber}")
 	fun getUserByPhoneNumber(
 		@PathVariable phoneNumber: String,
@@ -374,7 +378,9 @@ class UserController(
 		userV2Mapper.mapOmittingSecrets(userService.deleteAllAuthenticationTokens(userId, skip?.toSet() ?: emptySet()))
 	}
 
-	@Operation(summary = "Request a new temporary token for authentication")
+	@Suppress("DEPRECATION")
+	@Deprecated("Accepts any identifier of the user (id, login, email or phone) and takes the first user found with it in the group. Use POST /rest/v2/user/token/byId/{userId}/{key}, which only accepts the id of the user")
+	@Operation(summary = "Request a new temporary token for authentication", description = "Deprecated: accepts any identifier of the user (id, login, email or phone) and takes the first user found with it in the group. Use POST /rest/v2/user/token/byId/{userId}/{key}, which only accepts the id of the user.", deprecated = true)
 	@PostMapping("/token/{userId}/{key}")
 	fun getToken(
 		@PathVariable
@@ -390,6 +396,24 @@ class UserController(
 	): Mono<String> = reactorCacheInjector.monoWithCachedContext(10) {
 		// Highly sensitive -> better to cache to speed up access control
 		userService.createOrUpdateToken(userId, key, tokenValidity ?: 3600, token)
+	}
+
+	@Operation(
+		summary = "Creates an authentication token for a user",
+		description = "Creates a temporary authentication token for the user with the provided id in the group of the " +
+			"current user. If the user already has a token with the provided key it is replaced.",
+	)
+	@PostMapping("/token/byId/{userId}/{key}")
+	fun createToken(
+		@PathVariable userId: String,
+		@Parameter(description = "The token key. Only one instance of a token with a defined key can exist at the same time")
+		@PathVariable key: String,
+		@Parameter(description = "The token validity in seconds", required = false)
+		@RequestParam(required = false) tokenValidity: Long?,
+		@RequestHeader token: String? = null,
+	): Mono<String> = reactorCacheInjector.monoWithCachedContext(10) {
+		// Highly sensitive -> better to cache to speed up access control
+		userService.createOrUpdateTokenForUserId(userId, key, tokenValidity ?: 3600, token)
 	}
 
 	@Operation(

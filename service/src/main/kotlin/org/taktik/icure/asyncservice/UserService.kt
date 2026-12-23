@@ -3,6 +3,7 @@
  */
 package org.taktik.icure.asyncservice
 
+import org.taktik.icure.asynclogic.DEPRECATED_IDENTIFIER_LOOKUP
 import kotlinx.coroutines.flow.Flow
 import org.springframework.security.access.AccessDeniedException
 import org.taktik.couchdb.DocIdentifier
@@ -29,6 +30,7 @@ interface UserService : EntityWithConflictResolutionService<User>, EntityWithFil
 	// region get
 
 	suspend fun getUser(id: String, includeMetadataFromGlobalUser: Boolean): User?
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.WARNING)
 	suspend fun getUserByEmail(email: String): User?
 
 	/**
@@ -39,8 +41,11 @@ interface UserService : EntityWithConflictResolutionService<User>, EntityWithFil
 	 * @param genericIdentifier the identifier to search for.
 	 * @return a user matching the given identifier in the given group, or null if no user matches the given identifier
 	 */
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.ERROR)
 	suspend fun getUserByGenericIdentifier(genericIdentifier: String): User?
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.ERROR)
 	suspend fun getUserByLogin(login: String): User?
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.WARNING)
 	suspend fun getUserByPhone(phone: String): User?
 	fun listUserIdsByHcpartyId(hcpartyId: String): Flow<String>
 	fun findByPatientId(patientId: String): Flow<String>
@@ -110,7 +115,20 @@ interface UserService : EntityWithConflictResolutionService<User>, EntityWithFil
 	 * @param useShortToken if true and [token] is null the generated token will be a short numeric token, else it will be a full uuid.
 	 * @return the created token
 	 */
+	@Deprecated("Accepts any identifier of the user and takes the first user found with it in the group (see DEPRECATED_IDENTIFIER_LOOKUP). Use createOrUpdateTokenForUserId, which only accepts the id of the user")
 	suspend fun createOrUpdateToken(userIdentifier: String, key: String, tokenValidity: Long = 3600, token: String? = null, useShortToken: Boolean = false): String
+
+	/**
+	 * Create a token for the user with id [userId] in the current user group.
+	 * If there is already a token for [key] in the user it will be replaced by a new token.
+	 * @param userId the id of the user to create a token for.
+	 * @param key the key to associate with the token
+	 * @param tokenValidity the validity of the token in seconds
+	 * @param token the token to use. If null a token will be automatically generated
+	 * @param useShortToken if true and [token] is null the generated token will be a short numeric token, else it will be a full uuid.
+	 * @return the created token
+	 */
+	suspend fun createOrUpdateTokenForUserId(userId: String, key: String, tokenValidity: Long = 3600, token: String? = null, useShortToken: Boolean = false): String
 
 	/**
 	 * Change user email of the user if it matches the provided [previousEmail], conflict otherwise.

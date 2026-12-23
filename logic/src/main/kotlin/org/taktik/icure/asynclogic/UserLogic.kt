@@ -11,6 +11,20 @@ import org.taktik.icure.entities.User
 import org.taktik.icure.entities.base.PropertyStub
 import org.taktik.icure.pagination.PaginationElement
 
+/**
+ * Why the lookups of a user by login, email, phone or generic identifier in a group database are deprecated.
+ *
+ * Deprecated (ADR 12, decision 10): these lookups take the first user found in the group database, ignoring the ranking of
+ * the users sharing an identifier that the login applies (holds, acquisition times), so they may return a user the
+ * login wouldn't, or not always the same one. They are kept, with their behaviour, for the existing callers only, at the
+ * logic and at the service level:
+ * - Those reachable through the API (by email and by phone, and the generic identifier used by the token endpoints, which
+ * accept any identifier of the user) are deprecated as warnings until the endpoints are.
+ * - The others are deprecated as errors, so that no new caller compiles: the existing ones opt in on the statement with
+ * `@Suppress("DEPRECATION_ERROR")`.
+ */
+const val DEPRECATED_IDENTIFIER_LOOKUP = "A lookup in the group database that takes the first user found: it ignores the ranking of users sharing an identifier (ADR 12, decision 10), so it may return a user the login would not, or a different user each time. Kept for the existing endpoints only"
+
 interface UserLogic : EntityPersister<User>, ConflictResolutionLogic<User> {
 
 	companion object {
@@ -26,6 +40,7 @@ interface UserLogic : EntityPersister<User>, ConflictResolutionLogic<User> {
 	// region get
 
 	suspend fun getUser(id: String, includeMetadataFromGlobalUser: Boolean, rev: String? = null): EnhancedUser?
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.WARNING)
 	suspend fun getUserByEmail(email: String): EnhancedUser?
 
 	/**
@@ -36,8 +51,11 @@ interface UserLogic : EntityPersister<User>, ConflictResolutionLogic<User> {
 	 * @param genericIdentifier the identifier to search for.
 	 * @return a user matching the given identifier in the given group, or null if no user matches the given identifier
 	 */
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.WARNING)
 	suspend fun getUserByGenericIdentifier(genericIdentifier: String): User?
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.ERROR)
 	suspend fun getUserByLogin(login: String): User?
+	@Deprecated(DEPRECATED_IDENTIFIER_LOOKUP, level = DeprecationLevel.WARNING)
 	suspend fun getUserByPhone(phone: String): EnhancedUser?
 	fun listUserIdsByHcpartyId(hcpartyId: String): Flow<String>
 	fun findByPatientId(patientId: String): Flow<String>
