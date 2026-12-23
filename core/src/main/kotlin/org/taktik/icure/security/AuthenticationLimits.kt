@@ -1,5 +1,8 @@
 package org.taktik.icure.security
 
+/**
+ * Limits on the authentication secrets and identifiers of a user (ADR 12).
+ */
 object AuthenticationLimits {
 	/**
 	 * Duration in milliseconds of a window during which changes to authentication secrets for a user are limited to
@@ -26,4 +29,18 @@ object AuthenticationLimits {
 	 * Maximum number of short-lived tokens that can be associated with a single user.
 	 */
 	const val maximumAllowedShortLivedTokens = 20
+
+	/**
+	 * How long a released value of an identifier (login, email, mobile phone) stays held (ADR 12, decisions 6 and 10):
+	 * the time a new user needs to collect the most credentials a user can hold (its tokens and its password) at the
+	 * rate of [newSecretsAllowedInWindow] per [secretChangeWindowDurationMs], `(N + 1) × W / B`.
+	 */
+	const val identifierHoldDurationMs =
+		(maximumAllowedLongLivedTokens + maximumAllowedShortLivedTokens + 1) * secretChangeWindowDurationMs / newSecretsAllowedInWindow
+
+	/**
+	 * At most this many released values of each identifier field are held at once (ADR 12, decision 10): a change that
+	 * would hold more is refused through the API, and reserved when it reaches the GlobalUser otherwise.
+	 */
+	const val heldValuesPerIdentifierField = 50
 }
