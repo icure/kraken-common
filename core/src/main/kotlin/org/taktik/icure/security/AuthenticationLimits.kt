@@ -1,6 +1,6 @@
 package org.taktik.icure.security
 
-object AuthenticationSecretsLimits {
+object AuthenticationLimits {
 	/**
 	 * Duration in milliseconds of a window during which changes to authentication secrets for a user are limited to
 	 * [newSecretsAllowedInWindow] additions.
