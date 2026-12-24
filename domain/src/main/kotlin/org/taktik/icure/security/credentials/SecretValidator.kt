@@ -7,6 +7,11 @@ interface SecretValidator {
 
 	companion object {
 		val hashedPasswordRegex = Regex("^(\\{.+?})?[0-9a-zA-Z]{64}$")
+
+		/**
+		 * Tokens shorter than this can be guessed, so they must be short-lived (ADR 12, decision 6).
+		 */
+		const val MIN_LONG_LIVED_TOKEN_LENGTH = 10
 	}
 
 	/**

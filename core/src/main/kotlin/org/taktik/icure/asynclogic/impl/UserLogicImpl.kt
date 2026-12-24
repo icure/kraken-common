@@ -664,7 +664,7 @@ open class UserLogicImpl(
 			)
 
 		val tokenValidityWithinBounds =
-			if (useShortToken || authenticationToken.length < 10)
+			if (useShortToken || authenticationToken.length < SecretValidator.MIN_LONG_LIVED_TOKEN_LENGTH)
 				tokenValidity.coerceAtLeast(1).coerceAtMost(600)
 			else
 				tokenValidity
