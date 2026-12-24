@@ -4,7 +4,6 @@
 package org.taktik.icure.asynclogic.impl
 
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.firstOrNull
@@ -52,7 +51,6 @@ import org.taktik.icure.security.user.ExternallyHeldIdentifiers
 import org.taktik.icure.security.user.GlobalUserUpdater
 import org.taktik.icure.security.user.SecretsChangeValidator
 import org.taktik.icure.security.user.UserEnhancer
-import org.taktik.icure.utils.bufferedChunks
 import org.taktik.icure.validation.aspect.Fixer
 import java.security.SecureRandom
 import java.time.Instant
@@ -878,16 +876,58 @@ open class UserLogicImpl(
 	override suspend fun purgeEntity(
 		id: String,
 		rev: String,
-	): DocIdentifier = super.purgeEntity(id, rev).also {
-		globalUserUpdater.tryPurge(localId = id, localRev = rev)
-	}
+	): DocIdentifier = doPurgeUser(getInstanceAndGroup(), id, rev, globalUserUpdater::purge)
 
 	override fun purgeEntities(identifiers: Collection<IdAndRev>): Flow<DocIdentifier> = flow {
-		super.purgeEntities(identifiers).bufferedChunks(20, 200).collect { users ->
-			globalUserUpdater.tryPurge(
-				users.mapNotNull { if (it.id != null) IdAndRev(it.id!!, it.rev) else null }
-			)
-			emitAll(users.asFlow())
+		emitAll(doPurgeUsers(getInstanceAndGroup(), identifiers, globalUserUpdater::purge))
+	}
+
+	/**
+	 * Purges a user in three steps: soft-deletes it, purges its global user, and only then purges the user. A user
+	 * created again with the same id could otherwise inherit from a global user that was not purged (ADR 12, decision 6).
+	 *
+	 * If a step after the soft deletion fails the user stays soft-deleted, and the purge can be retried with its new
+	 * revision.
+	 *
+	 * @param purgeGlobalUsers see [GlobalUserUpdater.purge].
+	 * @throws ConflictRequestException if [rev] is not the current revision (nothing changed), or if the global user could
+	 * not be purged (the user is soft-deleted). Errors reaching a database are thrown as they are.
+	 */
+	protected suspend fun doPurgeUser(
+		datastoreInformation: IDatastoreInformation,
+		id: String,
+		rev: String,
+		purgeGlobalUsers: suspend (List<IdAndRev>) -> Set<String>,
+	): DocIdentifier {
+		val user = userDAO.getEntityWithExpectedRev(datastoreInformation, id, rev)
+		val deletedUser = if (user.deletionDate != null) user else userDAO.remove(datastoreInformation, user)
+		if (id !in purgeGlobalUsers(listOf(IdAndRev(deletedUser.id, deletedUser.rev)))) {
+			throw ConflictRequestException("User $id was deleted but could not be purged: retry with its latest revision")
+		}
+		return userDAO.purge(datastoreInformation, deletedUser)
+	}
+
+	/**
+	 * Purges users as [doPurgeUser], leaving out those that could not be purged, which may be left soft-deleted.
+	 */
+	protected fun doPurgeUsers(
+		datastoreInformation: IDatastoreInformation,
+		identifiers: Collection<IdAndRev>,
+		purgeGlobalUsers: suspend (List<IdAndRev>) -> Set<String>,
+	): Flow<DocIdentifier> = flow {
+		identifiers.chunked(200).forEach { chunk ->
+			val (deletedUsers, notDeletedUsers) = userDAO.getEntitiesWithExpectedRev(datastoreInformation, chunk)
+				.partition { it.deletionDate != null }
+			val usersToPurge = if (notDeletedUsers.isEmpty()) deletedUsers else {
+				deletedUsers + userDAO.remove(datastoreInformation, notDeletedUsers).filterSuccessfulUpdates().toList()
+			}
+			if (usersToPurge.isNotEmpty()) {
+				val purgeableIds = purgeGlobalUsers(usersToPurge.map { IdAndRev(it.id, it.rev) })
+				val purgeableUsers = usersToPurge.filter { it.id in purgeableIds }
+				if (purgeableUsers.isNotEmpty()) {
+					emitAll(userDAO.purge(datastoreInformation, purgeableUsers).filterSuccessfulUpdates())
+				}
+			}
 		}
 	}
 

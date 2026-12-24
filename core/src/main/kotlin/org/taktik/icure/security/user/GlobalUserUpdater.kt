@@ -23,12 +23,12 @@ interface GlobalUserUpdater {
 	fun tryingUpdates(updatedUsers: Flow<User>, now: Instant): Flow<User>
 
 	/**
-	 * Purges the global user corresponding to a purged local user
+	 * Removes from the global users everything that belongs to users about to be purged, which must be soft-deleted
+	 * already. Unlike [tryUpdate] a failure is not left to the replicator: a user whose global user could not be purged
+	 * must not be purged either, or a user created again with the same id could inherit from it (ADR 12, decision 6).
+	 *
+	 * @param userIds the users to purge, with their revision after the soft deletion.
+	 * @return the ids of the users of [userIds] that can now be purged, including those without a global user.
 	 */
-	suspend fun tryPurge(
-		localId: String,
-		localRev: String,
-	)
-
-	suspend fun tryPurge(userIds: List<IdAndRev>)
+	suspend fun purge(userIds: List<IdAndRev>): Set<String>
 }
