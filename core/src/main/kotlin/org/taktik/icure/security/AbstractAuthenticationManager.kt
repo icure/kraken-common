@@ -78,18 +78,24 @@ abstract class AbstractAuthenticationManager<
 		bypassRefreshValidityCheck: Boolean = false,
 	): Pair<JWT, Long?>
 
+	/**
+	 * Authenticates a request using HTTP Basic authentication, which can't carry a project id nor a group id.
+	 */
+	protected open suspend fun authenticateWithHttpBasic(authentication: UsernamePasswordAuthenticationToken): JwtAuthentication =
+		authenticateWithUsernameAndPassword(
+			authentication = authentication,
+			groupId = null,
+			applicationId = null,
+			scopeDataOwner = null,
+			cacheJwtRefreshDetails = false,
+			requestedSchemaVersion = null,
+		)
+
 	override fun authenticate(authentication: Authentication?): Mono<Authentication> = mono {
 		try {
 			(
 				if (authentication is UsernamePasswordAuthenticationToken) {
-					authenticateWithUsernameAndPassword(
-						authentication = authentication,
-						groupId = null,
-						applicationId = null,
-						scopeDataOwner = null,
-						cacheJwtRefreshDetails = false,
-						requestedSchemaVersion = null,
-					)
+					authenticateWithHttpBasic(authentication)
 				} else {
 					encodedJwtToAuthentication(authentication?.credentials as String)
 				}

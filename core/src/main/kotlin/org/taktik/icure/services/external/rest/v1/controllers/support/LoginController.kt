@@ -107,6 +107,9 @@ class LoginController(
 		@Parameter(
 			description = "If the credentials are valid for the provided group id the token created will be already in that group context, without requiring a switch group call after",
 		) @RequestParam(required = false) groupId: String? = null,
+		@Parameter(
+			description = "Only the users of the groups with this application id can log in. Ignored by local installations",
+		) @RequestParam(required = false) applicationId: String? = null,
 	) = mono {
 		try {
 			val username = loginCredentials.username!!
@@ -116,7 +119,7 @@ class LoginController(
 				password = loginCredentials.password!!,
 				session = if (sessionEnabled) session else null,
 				groupId = groupId,
-				applicationId = null,
+				applicationId = applicationId,
 				scopeDataOwner = null,
 				requestedSchemaVersion = null,
 			)
