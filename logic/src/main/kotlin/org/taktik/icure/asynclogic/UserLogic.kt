@@ -29,6 +29,11 @@ interface UserLogic : EntityPersister<User>, ConflictResolutionLogic<User> {
 
 	companion object {
 		fun formatLogin(login: String) = login.trim { it <= ' ' }
+
+		/**
+		 * The login of [user] as it is saved: when missing it defaults to the email, then to the mobile phone.
+		 */
+		fun effectiveLogin(user: User): String? = user.login ?: user.email ?: user.mobilePhone
 	}
 
 	// region create

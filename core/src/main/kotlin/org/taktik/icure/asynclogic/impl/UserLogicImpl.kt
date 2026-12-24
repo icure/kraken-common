@@ -584,10 +584,7 @@ open class UserLogicImpl(
 		users.removeAll { it.id in duplicateUserIds }
 	}
 
-	/**
-	 * The login as it is saved: when missing it defaults to the email, then to the mobile phone.
-	 */
-	private fun User.effectiveLogin(): String? = login ?: email ?: mobilePhone
+	private fun User.effectiveLogin(): String? = UserLogic.effectiveLogin(this)
 
 	/**
 	 * The email and mobile phone as saved (see [doCreateOrModifyUsers]): blank values are removed.
