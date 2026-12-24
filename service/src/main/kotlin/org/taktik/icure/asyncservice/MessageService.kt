@@ -126,9 +126,9 @@ interface MessageService :
 
 	suspend fun addDelegation(messageId: String, delegation: Delegation): Message?
 
-	suspend fun createMessage(message: Message): Message
+	suspend fun createMessage(message: Message, notify: Set<String> = emptySet()): Message
 
-	fun createMessages(entities: List<Message>): Flow<Message>
+	fun createMessages(entities: List<Message>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	suspend fun getMessage(messageId: String): Message?
 
@@ -142,8 +142,8 @@ interface MessageService :
 	 */
 	fun getMessages(messageIds: List<String>): Flow<Message>
 
-	suspend fun modifyMessage(message: Message): Message
-	fun modifyMessages(messages: List<Message>): Flow<Message>
+	suspend fun modifyMessage(message: Message, notify: Set<String> = emptySet()): Message
+	fun modifyMessages(messages: List<Message>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	/**
 	 * Returns all the [Message]s that the current healthcare party can access, given the [Message.secretForeignKeys].
@@ -176,8 +176,23 @@ interface MessageService :
 	 */
 	fun listMessageIdsByDataOwnerPatientSentDate(dataOwnerId: String, secretForeignKeys: Set<String>, startDate: Long?, endDate: Long?, descending: Boolean): Flow<String>
 
-	fun setStatus(messageIds: List<String>, status: Int): Flow<Message>
-	fun setReadStatus(messageIds: List<String>, userId: String?, status: Boolean, time: Long?): Flow<Message>
+	/**
+	 * @param notify associates a message id to the data owners to notify of its change, in addition to the subscribers
+	 * that can be identified as having access to the message.
+	 */
+	fun setStatus(messageIds: List<String>, status: Int, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
+
+	/**
+	 * @param notify associates a message id to the data owners to notify of its change, in addition to the subscribers
+	 * that can be identified as having access to the message.
+	 */
+	fun setReadStatus(
+		messageIds: List<String>,
+		userId: String?,
+		status: Boolean,
+		time: Long?,
+		notify: Map<String, Set<String>> = emptyMap(),
+	): Flow<Message>
 
 	/**
 	 * Finds all the [Message]s related to the current data owner, sorted by [Message.received], in a format for pagination.
@@ -207,7 +222,7 @@ interface MessageService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [Message].
 	 */
-	fun deleteMessages(ids: List<IdAndRev>): Flow<Message>
+	fun deleteMessages(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 
 	/**
 	 * Marks an entity as deleted.
@@ -220,7 +235,7 @@ interface MessageService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteMessage(id: String, rev: String?): Message
+	suspend fun deleteMessage(id: String, rev: String?, notify: Set<String> = emptySet()): Message
 
 	/**
 	 * Deletes an entity.
@@ -243,6 +258,6 @@ interface MessageService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteMessage(id: String, rev: String): Message
-	fun undeleteMessages(messageIds: List<IdAndRev>): Flow<Message>
+	suspend fun undeleteMessage(id: String, rev: String, notify: Set<String> = emptySet()): Message
+	fun undeleteMessages(messageIds: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Message>
 }
