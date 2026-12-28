@@ -163,25 +163,45 @@ open class UserLogicImpl(
 	}
 
 	/**
-	 * Refuses the whole batch if two of its users would get the same login or the same email, or, if
-	 * [SecurityAndValidationConfiguration.crossFieldIdentifierUniqueness] is enabled, if the email of one is the login
-	 * of another (a user's own login can be its email). Mobile phones are not compared: they are not unique (ADR 12,
-	 * decision 10). The users already saved are compared by [checkOrFilterDuplicates].
+	 * Refuses the whole batch if one of its users takes a login or an email that another user of the batch would be
+	 * saved with, or, if [SecurityAndValidationConfiguration.crossFieldIdentifierUniqueness] is enabled, takes as email
+	 * the login of another or as login the email of another (a user's own login can be its email). Mobile phones are
+	 * not compared: they are not unique (ADR 12, decision 10). The users already saved are compared by
+	 * [checkOrFilterDuplicates].
+	 *
+	 * A user takes a value when the batch sets it or changes it, compared with the user in [usersHoldingIdentifiers].
+	 * Values that two users of the batch already share are unchanged, so they don't prevent other changes to those users,
+	 * as for the users already saved (see [changedValues]).
+	 * A user saved as deleted takes nothing, but its values still count as those of another user of the batch.
+	 *
+	 * @param usersHoldingIdentifiers the version currently in the database of each user of the batch, by id. It is used
+	 * to tell which logins and emails the batch changes: a value equal to the one in this map is unchanged.
+	 * The map leaves out the users that the batch creates and the users that the batch undeletes. For those users every
+	 * login and email counts as taken by the batch, because a created user has no previous value and an undeleted user
+	 * gets back identifiers that another user may have taken while it was deleted.
 	 */
-	private fun ensureIdentifiersAreUniqueInBatch(users: Collection<User>, configuration: SecurityAndValidationConfiguration) {
-		fun requireNoRepetition(values: List<String>, field: String) {
-			values.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }?.also {
-				throw IllegalArgumentException("User $field ${it.key} is duplicated in the batch")
-			}
+	private fun ensureIdentifiersAreUniqueInBatch(
+		users: Collection<User>,
+		usersHoldingIdentifiers: Map<String, User>,
+		configuration: SecurityAndValidationConfiguration,
+	) {
+		val usersTakingIdentifiers = users.filter { it.deletionDate == null }
+		val takenLogins = changedValues(usersTakingIdentifiers, usersHoldingIdentifiers) { it.effectiveLogin() }
+		val takenEmails = changedValues(usersTakingIdentifiers, usersHoldingIdentifiers) { it.email }
+		fun isOfAnotherUser(userId: String, value: String, field: (User) -> String?) =
+			users.any { other -> other.id != userId && field(other) == value }
+		takenLogins.firstOrNull { (userId, login) -> isOfAnotherUser(userId, login) { it.effectiveLogin() } }?.also { (_, login) ->
+			throw IllegalArgumentException("User login $login is duplicated in the batch")
 		}
-		requireNoRepetition(users.mapNotNull { it.effectiveLogin() }, "login")
-		requireNoRepetition(users.mapNotNull { it.email }, "email")
+		takenEmails.firstOrNull { (userId, email) -> isOfAnotherUser(userId, email) { it.email } }?.also { (_, email) ->
+			throw IllegalArgumentException("User email $email is duplicated in the batch")
+		}
 		if (configuration.crossFieldIdentifierUniqueness) {
-			users.forEach { user ->
-				val email = user.email
-				if (email != null && users.any { other -> other !== user && other.effectiveLogin() == email }) {
-					throw IllegalArgumentException("User email $email is the login of another user in the batch")
-				}
+			takenEmails.firstOrNull { (userId, email) -> isOfAnotherUser(userId, email) { it.effectiveLogin() } }?.also { (_, email) ->
+				throw IllegalArgumentException("User email $email is the login of another user in the batch")
+			}
+			takenLogins.firstOrNull { (userId, login) -> isOfAnotherUser(userId, login) { it.email } }?.also { (_, login) ->
+				throw IllegalArgumentException("User login $login is the email of another user in the batch")
 			}
 		}
 	}
@@ -390,8 +410,6 @@ open class UserLogicImpl(
 		now: Instant,
 		configuration: SecurityAndValidationConfiguration,
 	): Flow<BulkSaveResult<User>> = flow {
-		// Before any request: a batch where two users conflict is refused as a whole, we can't tell which should win
-		ensureIdentifiersAreUniqueInBatch(users, configuration)
 		val existingUsers =
 			users
 				.filter { it.rev != null }
@@ -451,7 +469,8 @@ open class UserLogicImpl(
 	/**
 	 * Refuses the users of [users] taking a login or email held by another user of the group, or changing an identifier
 	 * in a way that would wait for a hold (see [doCreateOrModifyUsers]): if [throwOnRefusal] an exception is thrown,
-	 * otherwise they are removed from [users].
+	 * otherwise they are removed from [users]. Whatever [throwOnRefusal], an [IllegalArgumentException] is thrown if a
+	 * user takes a value of another user of [users] (see [ensureIdentifiersAreUniqueInBatch]).
 	 *
 	 * @param existingUsers the users as saved, by id: only the values changed from them are checked. Except for a user
 	 * undeleted, by an undeletion or by a modification: it takes all its identifiers again, and another user may have
@@ -467,6 +486,8 @@ open class UserLogicImpl(
 	) {
 		val undeletedUserIds = users.filter { it.deletionDate == null && existingUsers[it.id]?.deletionDate != null }.mapTo(mutableSetOf()) { it.id }
 		val usersHoldingIdentifiers = existingUsers - undeletedUserIds
+		// Before any other request: a batch where two users conflict is refused as a whole, we can't tell which should win
+		ensureIdentifiersAreUniqueInBatch(users, usersHoldingIdentifiers, configuration)
 		// Each field is compared with the same field of the other users and, if crossFieldIdentifierUniqueness, with the
 		// other field too: login looks up an identifier both as a login and as an email. A single query per view, for
 		// all the values to check.
@@ -844,7 +865,6 @@ open class UserLogicImpl(
 		configuration: SecurityAndValidationConfiguration,
 	): Flow<User> = flow {
 		val (deletedUsers, notDeletedUsers) = users.partition { it.deletionDate != null }
-		ensureIdentifiersAreUniqueInBatch(deletedUsers, configuration)
 		// Checked as they will be saved, not deleted: saving a user as deleted is never refused
 		val undeletableUserIds = deletedUsers.mapTo(mutableListOf()) { it.copy(deletionDate = null) }.also {
 			checkOrFilterIdentifiers(datastoreInformation, it, deletedUsers.associateBy { user -> user.id }, throwOnRefusal = false, now, configuration)
