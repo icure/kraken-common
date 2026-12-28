@@ -21,6 +21,11 @@ import org.taktik.icure.entities.embed.Service
  * - [VersionFiltering.ANY] (default when null): a service appears once, at its first matching row in the requested direction.
  * - [VersionFiltering.LATEST]: only services whose latest version matches are returned, at the position of their latest version.
  *
+ * The filter does not look at [Service.endOfLife]: a deleted service is still found through any of its versions having
+ * the tag. The correct way to delete a service is to add a new version that is only a stub, with the id of the service
+ * and its endOfLife, and without any tag or code that a filter could match. With [VersionFiltering.LATEST] the stub is
+ * the latest version and matches nothing, so the service is never returned.
+ *
  * The date order is kept by the match endpoint (matchServicesBy) and by paginated filtering (filterServicesBy), whose
  * pages follow that order. An Intersection filter keeps the order of its first filter. A Union filter returns the
  * results of its filters one after the other, so its result is not sorted by date as a whole.

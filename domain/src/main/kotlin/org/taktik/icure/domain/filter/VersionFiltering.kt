@@ -6,6 +6,10 @@ package org.taktik.icure.domain.filter
 enum class VersionFiltering {
 	/**
 	 * The filter will return a matching entity only if it is the latest version.
+	 *
+	 * The indexes behind the filters do not look at the end of life of a service. For a deleted service not to be
+	 * returned, its latest version must be a stub with only the id of the service and its endOfLife, without any tag or
+	 * code that a filter could match: the stub matches nothing, and being the latest version it hides the older ones.
 	 */
 	LATEST,
 

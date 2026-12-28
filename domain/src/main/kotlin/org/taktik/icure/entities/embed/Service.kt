@@ -59,7 +59,11 @@ import java.util.*
  * @property formId Id of the form used during the Service.
  * @property created The timestamp (unix epoch in ms) of creation of the Service, will be filled automatically if missing. Not enforced by the application server.
  * @property modified The date (unix epoch in ms) of the latest modification of the Service, will be filled automatically if missing. Not enforced by the application server.
- * @property endOfLife Soft delete (unix epoch in ms) timestamp of the object.
+ * @property endOfLife Soft delete (unix epoch in ms) timestamp of the object. A service is deleted by adding a new version
+ * of it (in a new contact) that is only a stub: the id of the service and its endOfLife, without tags, codes or content.
+ * The filters on tags and codes do not look at endOfLife, so a deleted version that keeps its tags or codes is still
+ * found, while a stub is never matched and, as the latest version, hides the older ones from the filters keeping only
+ * the latest version.
  * @property author The id of the User that has created this service, will be filled automatically if missing. Not enforced by the application server.
  * @property responsible The id of the HealthcareParty that is responsible for this service, will be filled automatically if missing. Not enforced by the application server.
  * @property medicalLocationId The id of the medical location where the service was recorded.
