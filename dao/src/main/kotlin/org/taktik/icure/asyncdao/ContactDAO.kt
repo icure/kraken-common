@@ -500,5 +500,38 @@ interface ContactDAO : ConflictDAO<Contact> {
 		endValueDate: Long? = null,
 		filterVersion: VersionFiltering = VersionFiltering.LATEST,
 	): Flow<String>
+
+	/**
+	 * Retrieves the ids of the [Service]s that have a delegation to a data owner given their [searchKeys] and that have a tag
+	 * with type [tagType] and code [tagCode], sorted by value date ([Service.valueDate], or [Service.openingDate] if null,
+	 * normalised as `d < 99999999 ? d * 1000000 : d`), ascending unless [descending] is true.
+	 *
+	 * The [startValueDate] and [endValueDate] bounds are inclusive. A day-precision bound (less than 99999999) covers the
+	 * whole day: the start bound is the beginning of the day and the end bound is its last second.
+	 *
+	 * With [VersionFiltering.ANY], a service appears once, at its first matching row in the requested direction.
+	 * With [VersionFiltering.LATEST], a service appears at the row of its latest version, and services whose latest version
+	 * doesn't match are dropped.
+	 *
+	 * @param datastoreInformation an instance of [IDatastoreInformation] to identify group and CouchDB instance.
+	 * @param searchKeys the data owner id and its access control keys hashes.
+	 * @param tagType the type of the tag.
+	 * @param tagCode the code of the tag.
+	 * @param startValueDate the inclusive lower bound of the value date, or null for no lower bound.
+	 * @param endValueDate the inclusive upper bound of the value date, or null for no upper bound.
+	 * @param descending whether to sort the results by descending value date.
+	 * @param filterVersion how the versions of a service (the same service id in multiple contacts) are handled.
+	 * @return a [Flow] of service ids.
+	 */
+	fun listServiceIdsByDataOwnerTagDate(
+		datastoreInformation: IDatastoreInformation,
+		searchKeys: Set<String>,
+		tagType: String,
+		tagCode: String,
+		startValueDate: Long?,
+		endValueDate: Long?,
+		descending: Boolean,
+		filterVersion: VersionFiltering,
+	): Flow<String>
 	// endregion
 }
