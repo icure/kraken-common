@@ -48,6 +48,7 @@ import org.taktik.icure.pagination.mapElements
 import org.taktik.icure.services.external.rest.v2.dto.CalendarItemDto
 import org.taktik.icure.services.external.rest.v2.dto.CalendarItemOccupancyDto
 import org.taktik.icure.services.external.rest.v2.dto.IcureStubDto
+import org.taktik.icure.services.external.rest.v2.dto.IdWithRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsAndRevDto
 import org.taktik.icure.services.external.rest.v2.dto.ListOfIdsDto
 import org.taktik.icure.services.external.rest.v2.dto.conflicts.ConflictResolutionRequestDto
@@ -58,6 +59,8 @@ import org.taktik.icure.services.external.rest.v2.dto.couchdb.DocIdentifierDto
 import org.taktik.icure.services.external.rest.v2.dto.dao.IdWithValueDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.CustomFilterDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.EntityBulkShareResultDto
 import org.taktik.icure.services.external.rest.v2.mapper.CalendarItemV2Mapper
@@ -158,12 +161,36 @@ class CalendarItemController(
 		calendarItemService.createCalendarItem(calendarItemDto.toDomain()).toDto()
 	}
 
+	@Operation(summary = "Create a calendar item and notify the given data owners")
+	@PostMapping("/withNotifications")
+	fun createCalendarItemWithNotifications(
+		@RequestBody calendarItem: EntityWithNotificationsDto<CalendarItemDto>,
+	): Mono<CalendarItemDto> = mono {
+		calendarItemService.createCalendarItem(
+			calendarItem.entity.toDomain(),
+			calendarItem.notify
+		).toDto()
+	}
+
 	@Operation(summary = "Creates a batch of CalendarItems")
 	@PostMapping("/batch")
 	fun createCalendarItems(
 		@RequestBody calendarItemDtos: List<CalendarItemDto>,
 	): Flux<CalendarItemDto> = flow {
 		emitAll(calendarItemService.createCalendarItems(calendarItemDtos.toDomain()).toDto())
+	}.injectReactorContext()
+
+	@Operation(summary = "Create calendar items in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/batch")
+	fun createCalendarItemsWithNotifications(
+		@RequestBody calendarItems: List<EntityWithNotificationsDto<CalendarItemDto>>,
+	): Flux<CalendarItemDto> = flow {
+		emitAll(
+			calendarItemService.createCalendarItems(
+				calendarItems.map { it.entity }.toDomain(),
+				calendarItems.associate { it.entity.id to it.notify },
+			).toDto()
+		)
 	}.injectReactorContext()
 
 	@Operation(summary = "Deletes multiple CalendarItems")
@@ -175,6 +202,19 @@ class CalendarItemController(
 			calendarItemIds.ids.map { IdAndRev(it, null) },
 		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Delete calendar items in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/delete/batch")
+	fun deleteCalendarItemsWithNotifications(
+		@RequestBody calendarItems: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<DocIdentifierDto> = flow {
+		emitAll(
+			calendarItemService.deleteCalendarItems(
+				calendarItems.map { idWithRevV2Mapper.map(it.entity) },
+				calendarItems.associate { it.entity.id to it.notify },
+			).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) },
+		)
+	}.injectReactorContext()
 
 	@Operation(summary = "Delete multiple CalendarItems if they match the provided revs")
 	@PostMapping("/delete/batch/withrev")
@@ -197,12 +237,34 @@ class CalendarItemController(
 		}
 	}
 
+	@Operation(summary = "Delete a calendar item and notify the given data owners")
+	@PostMapping("/withNotifications/delete")
+	fun deleteCalendarItemWithNotifications(
+		@RequestBody calendarItem: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<DocIdentifierDto> = mono {
+		calendarItemService.deleteCalendarItem(calendarItem.entity.id, calendarItem.entity.rev, calendarItem.notify).let {
+			docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev))
+		}
+	}
+
 	@PostMapping("/undelete/{calendarItemId}")
 	fun undeleteCalendarItem(
 		@PathVariable calendarItemId: String,
 		@RequestParam(required = true) rev: String,
 	): Mono<CalendarItemDto> = reactorCacheInjector.monoWithCachedContext(10) {
 		calendarItemService.undeleteCalendarItem(calendarItemId, rev).toDto()
+	}
+
+	@Operation(summary = "Undelete a calendar item and notify the given data owners")
+	@PostMapping("/withNotifications/undelete")
+	fun undeleteCalendarItemWithNotifications(
+		@RequestBody calendarItem: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<CalendarItemDto> = mono {
+		calendarItemService.undeleteCalendarItem(
+			calendarItem.entity.id,
+			requireNotNull(calendarItem.entity.rev) { "The rev of the calendar item to undelete is required" },
+			calendarItem.notify,
+		).toDto()
 	}
 
 	@Operation(summary = "Undelete multiple CalendarItems if they match the provided revs")
@@ -214,6 +276,19 @@ class CalendarItemController(
 			calendarItemIds.ids.map(idWithRevV2Mapper::map),
 		).toDto()
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Undelete calendar items in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/undelete/batch")
+	fun undeleteCalendarItemsWithNotifications(
+		@RequestBody calendarItems: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<CalendarItemDto> = flow {
+		emitAll(
+			calendarItemService.undeleteCalendarItems(
+				calendarItems.map { idWithRevV2Mapper.map(it.entity) },
+				calendarItems.associate { it.entity.id to it.notify },
+			).map { it.toDto() },
+		)
+	}.injectReactorContext()
 
 	@DeleteMapping("/purge/{calendarItemId}")
 	fun purgeCalendarItem(
@@ -254,6 +329,14 @@ class CalendarItemController(
 		calendarItem.toDto()
 	}
 
+	@Operation(summary = "Modify a calendar item and notify the given data owners")
+	@PutMapping("/withNotifications")
+	fun modifyCalendarItemWithNotifications(
+		@RequestBody calendarItem: EntityWithNotificationsDto<CalendarItemDto>,
+	): Mono<CalendarItemDto> = mono {
+		calendarItemService.modifyCalendarItem(calendarItem.entity.toDomain(), calendarItem.notify).toDto()
+	}
+
 	@Operation(summary = "Modifies a batch of CalendarItems")
 	@PutMapping("/batch")
 	fun modifyCalendarItems(
@@ -261,6 +344,19 @@ class CalendarItemController(
 	): Flux<CalendarItemDto> = flow {
 		emitAll(calendarItemService.modifyCalendarItems(calendarItemDtos.toDomain()).toDto())
 	}.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Modify calendar items in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/batch")
+	fun modifyCalendarItemsWithNotifications(
+		@RequestBody calendarItems: List<EntityWithNotificationsDto<CalendarItemDto>>,
+	): Flux<CalendarItemDto> = flow {
+		emitAll(
+			calendarItemService.modifyCalendarItems(
+				calendarItems.map { it.entity }.toDomain(),
+				calendarItems.associate { it.entity.id to it.notify },
+			).toDto()
+		)
+	}.injectReactorContext()
 
 	@Operation(summary = "Get CalendarItems by Period and HcPartyId")
 	@PostMapping("/byPeriodAndHcPartyId")
@@ -477,6 +573,19 @@ class CalendarItemController(
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
+	@Operation(summary = "Share calendar items in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdate")
+	fun bulkShareWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<CalendarItemDto>> = flow {
+		emitAll(
+			calendarItemService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
 	@Operation(description = "Shares one or more calendar items with one or more data owners but does not return the updated entity.")
 	@PutMapping("/bulkSharedMetadataUpdateMinimal")
 	fun bulkShareMinimal(
@@ -487,6 +596,19 @@ class CalendarItemController(
 				.bulkShareOrUpdateMetadata(
 					entityShareOrMetadataUpdateRequestV2Mapper.map(request),
 				).map { bulkShareResultV2Mapper.map(it).minimal() },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
+	@Operation(summary = "Share calendar items in bulk without returning them and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdateMinimal")
+	fun bulkShareMinimalWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<Nothing>> = flow {
+		emitAll(
+			calendarItemService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it).minimal() },
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 

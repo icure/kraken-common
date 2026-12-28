@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service
 import org.taktik.icure.asyncdao.KeywordDAO
 import org.taktik.icure.asynclogic.KeywordLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.Keyword
@@ -27,8 +28,9 @@ class KeywordLogicImpl(
 	private val keywordDAO: KeywordDAO,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<Keyword, KeywordDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<Keyword, KeywordDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	KeywordLogic {
 	private val log = LoggerFactory.getLogger(KeywordLogicImpl::class.java)
 

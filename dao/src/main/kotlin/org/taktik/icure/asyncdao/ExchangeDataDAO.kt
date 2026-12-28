@@ -234,4 +234,25 @@ interface ExchangeDataDAO : GenericDAO<ExchangeData> {
 		startDocumentId: String?,
 		limit: Int,
 	): Flow<ViewQueryResultEvent>
+
+	/**
+	 * Get all exchange data where the provided data owner is the delegator and/or delegate, whose recipient is one of
+	 * [filterRecipients], and whose [ExchangeData.modified] (or [ExchangeData.created] if not modified, or 0 if neither
+	 * is set) is greater than or equal to [since].
+	 * [ExchangeData.recipient] is null exactly for the exchange data with no [ExchangeData.exchangeDataGroupId] (a plain
+	 * exchange data, or the exchange data of a parent-type group): include `null` as an entry of [filterRecipients] to
+	 * get that exchange data back.
+	 * Results are grouped by recipient, in the order of [filterRecipients], and sorted by timestamp within each recipient.
+	 * Exchange data is returned in pages: the start key of [paginationOffset], if present, must be a key returned by a
+	 * previous query for the same data owner and the same [filterRecipients], in the same order.
+	 * @throws IllegalArgumentException if [filterRecipients] is empty or has duplicates, or if the start key is not
+	 * valid for the data owner and recipients.
+	 */
+	fun findExchangeDataByParticipantModifiedAfter(
+		datastoreInformation: IDatastoreInformation,
+		dataOwnerId: String,
+		filterRecipients: List<String?>,
+		since: Long,
+		paginationOffset: PaginationOffset<ComplexKey>,
+	): Flow<ViewQueryResultEvent>
 }

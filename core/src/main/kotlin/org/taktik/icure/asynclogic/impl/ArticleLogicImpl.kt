@@ -15,6 +15,7 @@ import org.taktik.icure.asynclogic.ExchangeDataMapLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.Article
@@ -32,8 +33,9 @@ class ArticleLogicImpl(
 	sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : EntityWithEncryptionMetadataLogic<Article, ArticleDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Article, ArticleDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ArticleLogic {
 	override suspend fun createArticle(article: Article) = fix(article, isCreate = true) { fixedArticle ->
 		if (fixedArticle.rev != null) throw IllegalArgumentException("A new entity should not have a rev")

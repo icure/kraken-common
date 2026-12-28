@@ -72,7 +72,7 @@ interface ContactService :
 
 	suspend fun addDelegation(contactId: String, delegation: Delegation): Contact?
 
-	suspend fun createContact(contact: Contact): Contact
+	suspend fun createContact(contact: Contact, notify: Set<String> = emptySet()): Contact
 
 	/**
 	 * Marks a batch of entities as deleted.
@@ -85,7 +85,7 @@ interface ContactService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [Contact].
 	 */
-	fun deleteContacts(ids: List<IdAndRev>): Flow<Contact>
+	fun deleteContacts(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
 	/**
 	 * Marks an entity as deleted.
@@ -98,7 +98,7 @@ interface ContactService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteContact(id: String, rev: String?): Contact
+	suspend fun deleteContact(id: String, rev: String?, notify: Set<String> = emptySet()): Contact
 
 	/**
 	 * Deletes an entity.
@@ -121,10 +121,10 @@ interface ContactService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteContact(id: String, rev: String): Contact
-	fun undeleteContacts(contactIds: List<IdAndRev>): Flow<Contact>
+	suspend fun undeleteContact(id: String, rev: String, notify: Set<String> = emptySet()): Contact
+	fun undeleteContacts(contactIds: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
-	suspend fun modifyContact(contact: Contact): Contact
+	suspend fun modifyContact(contact: Contact, notify: Set<String> = emptySet()): Contact
 	suspend fun getService(serviceId: String): Service?
 	fun getServices(selectedServiceIds: Collection<String>): Flow<Service>
 	fun getServicesLinkedTo(ids: List<String>, linkType: String?): Flow<Service>
@@ -174,7 +174,7 @@ interface ContactService :
 	 * @param contacts a [Collection] of [Contact]s to create.
 	 * @return a [Flow] containing the created [Contact]s.
 	 */
-	fun createContacts(contacts: Collection<Contact>): Flow<Contact>
+	fun createContacts(contacts: Collection<Contact>, notify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
 	/**
 	 * Creates [Contact]s in batch. To execute this method, a user must have the `Create` permission on the
@@ -183,7 +183,7 @@ interface ContactService :
 	 * @param contacts a [Flow] of [Contact]s to create.
 	 * @return a [Flow] containing the created [Contact]s.
 	 */
-	fun createContacts(contacts: Flow<Contact>): Flow<Contact>
+	fun createContacts(contacts: Flow<Contact>, notify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
 	/**
 	 * Updates a batch of [Contact]s. For each element in the batch, it will only apply the modification if it is valid
@@ -192,7 +192,7 @@ interface ContactService :
 	 * @param contacts a [Collection] of modified [Contact]s.
 	 * @return a [Flow] containing all the [Contact]s that were successfully modified.
 	 */
-	fun modifyContacts(contacts: Collection<Contact>): Flow<Contact>
+	fun modifyContacts(contacts: Collection<Contact>, notify: Map<String, Set<String>> = emptyMap()): Flow<Contact>
 
 	/**
 	 * Retrieves the ids of the [Service]s matching the provided [filter].

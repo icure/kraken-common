@@ -75,6 +75,8 @@ import org.taktik.icure.services.external.rest.v2.dto.embed.ContentDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.AbstractFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.CustomFilterDto
 import org.taktik.icure.services.external.rest.v2.dto.filter.chain.FilterChain
+import org.taktik.icure.services.external.rest.v2.dto.notification.BulkShareWithNotificationsDto
+import org.taktik.icure.services.external.rest.v2.dto.notification.EntityWithNotificationsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.BulkShareOrUpdateMetadataParamsDto
 import org.taktik.icure.services.external.rest.v2.dto.requests.EntityBulkShareResultDto
 import org.taktik.icure.services.external.rest.v2.dto.specializations.AesExchangeKeyEncryptionKeypairIdentifierDto
@@ -540,6 +542,17 @@ class PatientController(
 		patientService.createPatient(p.toDomain()).toDto()
 	}
 
+	@Operation(summary = "Create a patient and notify the given data owners")
+	@PostMapping("/withNotifications")
+	fun createPatientWithNotifications(
+		@RequestBody patient: EntityWithNotificationsDto<PatientDto>,
+	): Mono<PatientDto> = mono {
+		patientService.createPatient(
+			patient.entity.toDomain(),
+			patient.notify
+		).toDto()
+	}
+
 	@Operation(summary = "Deletes multiple Patients")
 	@PostMapping("/delete/batch")
 	fun deletePatients(
@@ -549,6 +562,19 @@ class PatientController(
 			patientIds.ids.map { IdAndRev(it, null) },
 		).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) }
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Delete patients in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/delete/batch")
+	fun deletePatientsWithNotifications(
+		@RequestBody patients: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<DocIdentifierDto> = flow {
+		emitAll(
+			patientService.deletePatients(
+				patients.map { idWithRevV2Mapper.map(it.entity) },
+				patients.associate { it.entity.id to it.notify },
+			).map { docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev)) },
+		)
+	}.injectReactorContext()
 
 	@Operation(summary = "Delete multiple Patients if they match the provided revs")
 	@PostMapping("/delete/batch/withrev")
@@ -571,12 +597,34 @@ class PatientController(
 		}
 	}
 
+	@Operation(summary = "Delete a patient and notify the given data owners")
+	@PostMapping("/withNotifications/delete")
+	fun deletePatientWithNotifications(
+		@RequestBody patient: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<DocIdentifierDto> = mono {
+		patientService.deletePatient(patient.entity.id, patient.entity.rev, patient.notify).let {
+			docIdentifierV2Mapper.map(DocIdentifier(it.id, it.rev))
+		}
+	}
+
 	@PostMapping("/undelete/{patientId}")
 	fun undeletePatient(
 		@PathVariable patientId: String,
 		@RequestParam(required = true) rev: String,
 	): Mono<PatientDto> = reactorCacheInjector.monoWithCachedContext(10) {
 		patientService.undeletePatient(patientId, rev).toDto()
+	}
+
+	@Operation(summary = "Undelete a patient and notify the given data owners")
+	@PostMapping("/withNotifications/undelete")
+	fun undeletePatientWithNotifications(
+		@RequestBody patient: EntityWithNotificationsDto<IdWithRevDto>,
+	): Mono<PatientDto> = mono {
+		patientService.undeletePatient(
+			patient.entity.id,
+			requireNotNull(patient.entity.rev) { "The rev of the patient to undelete is required" },
+			patient.notify,
+		).toDto()
 	}
 
 	@PostMapping("/undelete/batch")
@@ -586,6 +634,19 @@ class PatientController(
 		.undeletePatients(ids.ids.map(idWithRevV2Mapper::map))
 		.toDto()
 		.injectCachedReactorContext(reactorCacheInjector, 100)
+
+	@Operation(summary = "Undelete patients in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/undelete/batch")
+	fun undeletePatientsWithNotifications(
+		@RequestBody patients: List<EntityWithNotificationsDto<IdWithRevDto>>,
+	): Flux<PatientDto> = flow {
+		emitAll(
+			patientService.undeletePatients(
+				patients.map { idWithRevV2Mapper.map(it.entity) },
+				patients.associate { it.entity.id to it.notify },
+			).map { it.toDto() },
+		)
+	}.injectReactorContext()
 
 	@DeleteMapping("/purge/{patientId}")
 	fun purgePatient(
@@ -710,11 +771,23 @@ class PatientController(
 		@RequestBody patientDtos: List<PatientDto>,
 	): Flux<IdWithRevDto> = doCreatePatients(patientDtos) { f -> f.map { IdWithRevDto(id = it.id, rev = it.rev) } }
 
+	@Operation(summary = "Create patients in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/batch/minimal")
+	fun createPatientsWithNotificationsMinimal(
+		@RequestBody patients: List<EntityWithNotificationsDto<PatientDto>>,
+	): Flux<IdWithRevDto> = doCreatePatientsWithNotifications(patients) { IdWithRevDto(id = it.id, rev = it.rev) }
+
 	@Operation(summary = "Create patients in bulk", description = "Returns the created patients")
 	@PostMapping("/batch/full")
 	fun createPatientsFull(
 		@RequestBody patientDtos: List<PatientDto>,
 	): Flux<PatientDto> = doCreatePatients(patientDtos) { it.toDto() }
+
+	@Operation(summary = "Create patients in bulk and notify the given data owners")
+	@PostMapping("/withNotifications/batch/full")
+	fun createPatientsWithNotificationsFull(
+		@RequestBody patients: List<EntityWithNotificationsDto<PatientDto>>,
+	): Flux<PatientDto> = doCreatePatientsWithNotifications(patients) { it.toDto() }
 
 	private fun <T : Any> doCreatePatients(
 		patientDtos: List<PatientDto>,
@@ -722,6 +795,18 @@ class PatientController(
 	): Flux<T> = flow {
 		val patients = patientService.createPatients(patientDtos.toDomain().toList())
 		emitAll(mapResult(patients))
+	}.injectReactorContext()
+
+	private inline fun <T : Any> doCreatePatientsWithNotifications(
+		patients: List<EntityWithNotificationsDto<PatientDto>>,
+		crossinline mapResult: (Patient) -> T,
+	): Flux<T> = flow {
+		emitAll(
+			patientService.createPatients(
+				patients.map { it.entity }.toDomain(),
+				patients.associate { it.entity.id to it.notify },
+			).map(mapResult),
+		)
 	}.injectReactorContext()
 
 	@Operation(summary = "Modify patients in bulk", description = "Returns the id and _rev of modified patients")
@@ -740,11 +825,23 @@ class PatientController(
 		@RequestBody patientDtos: List<PatientDto>,
 	): Flux<IdWithRevDto> = doModifyPatients(patientDtos) { f -> f.map { IdWithRevDto(id = it.id, rev = it.rev) } }
 
+	@Operation(summary = "Modify patients in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/batch/minimal")
+	fun modifyPatientsWithNotificationsMinimal(
+		@RequestBody patients: List<EntityWithNotificationsDto<PatientDto>>,
+	): Flux<IdWithRevDto> = doModifyPatientsWithNotifications(patients) { IdWithRevDto(id = it.id, rev = it.rev) }
+
 	@Operation(summary = "Modify patients in bulk", description = "Returns the modified patients")
 	@PutMapping("/batch/full")
 	fun modifyPatientsFull(
 		@RequestBody patientDtos: List<PatientDto>,
 	): Flux<PatientDto> = doModifyPatients(patientDtos) { it.toDto() }
+
+	@Operation(summary = "Modify patients in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/batch/full")
+	fun modifyPatientsWithNotificationsFull(
+		@RequestBody patients: List<EntityWithNotificationsDto<PatientDto>>,
+	): Flux<PatientDto> = doModifyPatientsWithNotifications(patients) { it.toDto() }
 
 	private inline fun <T : Any> doModifyPatients(
 		patientDtos: List<PatientDto>,
@@ -754,12 +851,32 @@ class PatientController(
 		emitAll(mapResult(patients))
 	}.injectCachedReactorContext(reactorCacheInjector, 100)
 
+	private inline fun <T : Any> doModifyPatientsWithNotifications(
+		patients: List<EntityWithNotificationsDto<PatientDto>>,
+		crossinline mapResult: (Patient) -> T,
+	): Flux<T> = flow {
+		emitAll(
+			patientService.modifyPatients(
+				patients.map { it.entity }.toDomain(),
+				patients.associate { it.entity.id to it.notify },
+			).map(mapResult),
+		)
+	}.injectReactorContext()
+
 	@Operation(summary = "Modify a patient", description = "No particular return value. It's just a message.")
 	@PutMapping
 	fun modifyPatient(
 		@RequestBody patientDto: PatientDto,
 	): Mono<PatientDto> = reactorCacheInjector.monoWithCachedContext(10) {
 		patientService.modifyPatient(patientDto.toDomain()).toDto()
+	}
+
+	@Operation(summary = "Modify a patient and notify the given data owners")
+	@PutMapping("/withNotifications")
+	fun modifyPatientWithNotifications(
+		@RequestBody patient: EntityWithNotificationsDto<PatientDto>,
+	): Mono<PatientDto> = mono {
+		patientService.modifyPatient(patient.entity.toDomain(), patient.notify).toDto()
 	}
 
 	@Operation(summary = "Set a patient referral doctor")
@@ -831,6 +948,19 @@ class PatientController(
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 
+	@Operation(summary = "Share patients in bulk and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdate")
+	fun bulkShareWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<PatientDto>> = flow {
+		emitAll(
+			patientService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
 	@Operation(description = "Shares one or more patients with one or more data owners but does not return the updated entity.")
 	@PutMapping("/bulkSharedMetadataUpdateMinimal")
 	fun bulkShareMinimal(
@@ -841,6 +971,19 @@ class PatientController(
 				.bulkShareOrUpdateMetadata(
 					entityShareOrMetadataUpdateRequestV2Mapper.map(request),
 				).map { bulkShareResultV2Mapper.mapMinimal(it) },
+		)
+	}.injectCachedReactorContext(reactorCacheInjector, 50)
+
+	@Operation(summary = "Share patients in bulk without returning them and notify the given data owners")
+	@PutMapping("/withNotifications/bulkSharedMetadataUpdateMinimal")
+	fun bulkShareMinimalWithNotifications(
+		@RequestBody bulkShare: BulkShareWithNotificationsDto,
+	): Flux<EntityBulkShareResultDto<Nothing>> = flow {
+		emitAll(
+			patientService.bulkShareOrUpdateMetadata(
+				entityShareOrMetadataUpdateRequestV2Mapper.map(bulkShare.request),
+				bulkShare.notify,
+			).map { bulkShareResultV2Mapper.map(it).minimal() },
 		)
 	}.injectCachedReactorContext(reactorCacheInjector, 50)
 

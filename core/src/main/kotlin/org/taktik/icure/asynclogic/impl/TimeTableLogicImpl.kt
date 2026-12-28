@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service
 import org.taktik.icure.asyncdao.TimeTableDAO
 import org.taktik.icure.asynclogic.TimeTableLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.TimeTable
 import org.taktik.icure.validation.aspect.Fixer
@@ -21,8 +22,9 @@ class TimeTableLogicImpl(
 	private val timeTableDAO: TimeTableDAO,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<TimeTable, TimeTableDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<TimeTable, TimeTableDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	TimeTableLogic {
 	override suspend fun createTimeTable(timeTable: TimeTable) = fix(timeTable, isCreate = true) { fixedTimeTable ->
 		if (fixedTimeTable.rev != null) throw IllegalArgumentException("A new entity should not have a rev")

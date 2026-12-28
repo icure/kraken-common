@@ -12,6 +12,7 @@ import org.taktik.icure.asyncdao.DocumentTemplateDAO
 import org.taktik.icure.asynclogic.DocumentTemplateLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.DocumentTemplate
@@ -27,8 +28,9 @@ class DocumentTemplateLogicImpl(
 	private val sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
-) : GenericLogicImpl<DocumentTemplate, DocumentTemplateDAO>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<DocumentTemplate, DocumentTemplateDAO>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	DocumentTemplateLogic {
 	override fun createEntities(entities: Collection<DocumentTemplate>): Flow<DocumentTemplate> = flow {
 		emitAll(

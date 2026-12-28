@@ -27,6 +27,7 @@ import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
 import org.taktik.icure.asynclogic.objectstorage.ReceiptDataAttachmentLoader
 import org.taktik.icure.asynclogic.objectstorage.contentFlowOfNullable
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.Receipt
 import org.taktik.icure.entities.embed.ReceiptBlobType
@@ -48,10 +49,11 @@ open class ReceiptLogicImpl(
 	sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	merger: Merger<Receipt>,
 	@param:Qualifier("receiptDataAttachmentLoader") private val attachmentLoader: ReceiptDataAttachmentLoader,
-) : EntityWithEncryptionMetadataLogic<Receipt, ReceiptDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Receipt, ReceiptDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ConflictResolutionLogic<Receipt> by ConflictResolutionLogicImpl(receiptDAO, merger, datastoreInstanceProvider),
 	CustomFilteringLogic by CustomFilteringLogicImpl(dao = receiptDAO, datastoreInstanceProvider = datastoreInstanceProvider),
 	ReceiptLogic

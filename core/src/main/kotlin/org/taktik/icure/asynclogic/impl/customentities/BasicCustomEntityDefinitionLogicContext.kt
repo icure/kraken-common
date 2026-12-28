@@ -22,7 +22,9 @@ class BasicCustomEntityDefinitionLogicContext(
 ) {
 	override suspend fun validateAndMapForCreation(entity: CustomEntityBase): CustomEntityBase {
 		if (entity.rev != null) throw IllegalArgumentException("Cannot create an entity with revision.")
-		EntityIdValidation.checkValidForCreation(entity.id)
+		// Not part of the SecurityAndValidationConfiguration: custom entities are not part of the legacy data model.
+		// TODO the id validation mode of custom entities should be configurable per custom entity definition
+		EntityIdValidation.checkValidForCreation(entity.id, EntityIdValidation.Mode.NO_FORBIDDEN_CHARACTERS)
 		return fixer.fix(entity, isCreate = true)
 	}
 

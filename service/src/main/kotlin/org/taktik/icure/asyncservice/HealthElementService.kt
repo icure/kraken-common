@@ -23,7 +23,7 @@ interface HealthElementService :
 	EntityWithCustomViewsService,
 	EntityWithFilterService<HealthElement>
 {
-	suspend fun createHealthElement(healthElement: HealthElement): HealthElement
+	suspend fun createHealthElement(healthElement: HealthElement, notify: Set<String> = emptySet()): HealthElement
 
 	suspend fun getHealthElement(healthElementId: String): HealthElement?
 	fun getHealthElements(healthElementIds: Collection<String>): Flow<HealthElement>
@@ -76,7 +76,7 @@ interface HealthElementService :
 	 * @param ids a [List] containing the ids and optionally the revisions of the entities to delete.
 	 * @return a [Flow] containing the deleted [HealthElement]s.
 	 */
-	fun deleteHealthElements(ids: List<IdAndRev>): Flow<HealthElement>
+	fun deleteHealthElements(ids: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<HealthElement>
 
 	/**
 	 * Marks an entity as deleted.
@@ -89,7 +89,7 @@ interface HealthElementService :
 	 * @throws NotFoundRequestException if the entity with the specified [id] does not exist.
 	 * @throws ConflictRequestException if the entity rev doesn't match.
 	 */
-	suspend fun deleteHealthElement(id: String, rev: String?): HealthElement
+	suspend fun deleteHealthElement(id: String, rev: String?, notify: Set<String> = emptySet()): HealthElement
 
 	/**
 	 * Deletes an entity.
@@ -112,13 +112,13 @@ interface HealthElementService :
 	 * @param rev the revision of the entity after it was marked as deleted
 	 * @return the restored entity
 	 */
-	suspend fun undeleteHealthElement(id: String, rev: String): HealthElement
-	fun undeleteHealthElements(healthElementIds: List<IdAndRev>): Flow<HealthElement>
+	suspend fun undeleteHealthElement(id: String, rev: String, notify: Set<String> = emptySet()): HealthElement
+	fun undeleteHealthElements(healthElementIds: List<IdAndRev>, notify: Map<String, Set<String>> = emptyMap()): Flow<HealthElement>
 
-	suspend fun modifyHealthElement(healthElement: HealthElement): HealthElement
+	suspend fun modifyHealthElement(healthElement: HealthElement, notify: Set<String> = emptySet()): HealthElement
 
 	suspend fun addDelegations(healthElementId: String, delegations: List<Delegation>): HealthElement?
 
-	fun modifyEntities(entities: Flow<HealthElement>): Flow<HealthElement>
-	fun createEntities(entities: Flow<HealthElement>): Flow<HealthElement>
+	fun modifyEntities(entities: Flow<HealthElement>, notify: Map<String, Set<String>> = emptyMap()): Flow<HealthElement>
+	fun createEntities(entities: Flow<HealthElement>, notify: Map<String, Set<String>> = emptyMap()): Flow<HealthElement>
 }

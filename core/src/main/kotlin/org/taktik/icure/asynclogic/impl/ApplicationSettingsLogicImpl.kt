@@ -10,6 +10,7 @@ import org.taktik.icure.asynclogic.ExchangeDataMapLogic
 import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.entities.ApplicationSettings
 import org.taktik.icure.entities.embed.SecurityMetadata
@@ -21,9 +22,11 @@ open class ApplicationSettingsLogicImpl(
 	sessionInformationProvider: SessionInformationProvider,
 	exchangeDataMapLogic: ExchangeDataMapLogic,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 ) : EntityWithEncryptionMetadataLogic<ApplicationSettings, ApplicationSettingsDAO>(
 	fixer,
+	securityAndValidationConfigurationProvider,
 	sessionInformationProvider,
 	datastoreInstanceProvider,
 	exchangeDataMapLogic,

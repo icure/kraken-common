@@ -15,7 +15,6 @@ import kotlin.reflect.full.memberProperties
 
 open class FixerImpl(
 	private val fixedValueProvider: FixedValueProvider,
-	private val forceSkipLegacyFixing: Boolean
 ) : Fixer {
 	private val factory: ValidatorFactory =
 		Validation
@@ -98,7 +97,6 @@ open class FixerImpl(
 	protected suspend fun <E : Any> fix(
 		doc: E,
 		isCreate: Boolean,
-		skipLegacyFixing: Boolean,
 		getFixValue: suspend (autoFix: AutoFix, value: Any?) -> Any?,
 	): E {
 		val violations = factory.validator.validate(doc)
@@ -112,8 +110,7 @@ open class FixerImpl(
 						.find {
 							it.name == "autoFix"
 						}?.takeIf {
-							(isCreate || (members.find { it.name == "applyOnModify" }?.call(annotation) as Boolean? != false)) &&
-								(!skipLegacyFixing || (members.find { it.name == "doNotApplyOnCardinalModel" }?.call(annotation) as Boolean? != true))
+							isCreate || (members.find { it.name == "applyOnModify" }?.call(annotation) as Boolean? != false)
 						}?.let {
 							it.call(annotation) as? AutoFix
 						}?.let { autoFix ->
@@ -147,5 +144,5 @@ open class FixerImpl(
 	override suspend fun <E : Any> fix(
 		doc: E,
 		isCreate: Boolean,
-	): E = fix(doc, isCreate, forceSkipLegacyFixing, fixedValueProvider::fix)
+	): E = fix(doc, isCreate, fixedValueProvider::fix)
 }

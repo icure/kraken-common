@@ -25,6 +25,7 @@ import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.CustomFilteringLogic
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.db.PaginationOffset
@@ -51,8 +52,9 @@ open class ContactLogicImpl(
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	filters: Filters,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	contactMerger: Merger<Contact>,
-) : EntityWithEncryptionMetadataLogic<Contact, ContactDAO>(fixer, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
+) : EntityWithEncryptionMetadataLogic<Contact, ContactDAO>(fixer, securityAndValidationConfigurationProvider, sessionLogic, datastoreInstanceProvider, exchangeDataMapLogic, filters),
 	ConflictResolutionLogic<Contact> by ConflictResolutionLogicImpl(contactDAO, contactMerger, datastoreInstanceProvider),
 	CustomFilteringLogic by CustomFilteringLogicImpl(dao = contactDAO, datastoreInstanceProvider = datastoreInstanceProvider),
 	ContactLogic

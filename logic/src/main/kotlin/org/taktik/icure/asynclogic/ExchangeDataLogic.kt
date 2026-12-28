@@ -1,6 +1,7 @@
 package org.taktik.icure.asynclogic
 
 import kotlinx.coroutines.flow.Flow
+import org.taktik.couchdb.ViewQueryResultEvent
 import org.taktik.couchdb.entity.ComplexKey
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.entities.DataOwnerType
@@ -47,6 +48,29 @@ interface ExchangeDataLogic {
 	): Flow<PaginationElement>
 
 	/**
+	 * Get the exchange data where the delegator and/or delegate is the provided data owner, for the provided
+	 * recipients, and that was created or modified at or after [since], sorted by modification time for each recipient.
+	 * Exchange data that was not created or modified since the introduction of the [ExchangeData.created] and
+	 * [ExchangeData.modified] timestamps is considered as modified at time 0.
+	 * Note that the timestamps are assigned before the exchange data is stored, so exchange data with a timestamp
+	 * slightly smaller than the current time may still appear in later queries: clients should keep a safety margin.
+	 * @param dataOwnerId id of a data owner.
+	 * @param filterRecipients the recipients of the exchange data to return: null matches exchange data that has no
+	 * recipient, that is the exchange data with no [ExchangeData.exchangeDataGroupId] (a plain exchange data, or the
+	 * exchange data of a parent-type group); a data owner id matches the pieces of exchange data of simple-type data owner
+	 * groups for that recipient. Results are grouped by recipient in this order, which must not change between pages.
+	 * @param since a unix epoch timestamp in ms.
+	 * @param paginationOffset data for the paged retrieval of data.
+	 * @return the events resulting from the DB interrogation.
+	 */
+	fun findExchangeDataByParticipantModifiedAfter(
+		dataOwnerId: String,
+		filterRecipients: List<String?>,
+		since: Long,
+		paginationOffset: PaginationOffset<ComplexKey>,
+	): Flow<PaginationElement>
+
+	/**
 	 * Get the exchange data for a specific delegator->delegate pair. Note that this does not
 	 * include delegate->delegator exchange data.
 	 * Normally for each delegator-delegate pair there should be only few (< 10) instances
@@ -62,21 +86,23 @@ interface ExchangeDataLogic {
 	): Flow<ExchangeData>
 
 	/**
-	 * Creates new exchange data.
+	 * Creates new exchange data. The [ExchangeData.created] and [ExchangeData.modified] timestamps are set to the
+	 * current time, ignoring any value in [exchangeData].
 	 * @param exchangeData the exchange data to create.
 	 * @return the created exchange data, with updated revision number.
 	 */
 	suspend fun createExchangeData(exchangeData: ExchangeData): ExchangeData
 
 	/**
-	 * Creates new exchange datas.
+	 * Creates new exchange datas. Timestamps are set as in [createExchangeData].
 	 * @param exchangeDatas the exchange datas to create.
 	 * @return the created exchange data, with updated revision number, errors have been filtered out.
 	 */
 	fun createExchangeDatas(exchangeDatas: List<ExchangeData>): Flow<ExchangeData>
 
 	/**
-	 * Modifies existing exchange data.
+	 * Modifies existing exchange data. The [ExchangeData.modified] timestamp is set to the current time, and the
+	 * [ExchangeData.created] timestamp is kept from the stored exchange data, ignoring any value in [exchangeData].
 	 * @param exchangeData the updated exchange data.
 	 * @return the updated exchange data, with updated revision number.
 	 */

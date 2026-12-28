@@ -14,9 +14,14 @@ interface EntityWithSecureDelegationsService<T : HasSecureDelegationsAccessContr
 	 *
 	 * @param requests associates an entity id to the requests for the entity accessible through a custom request
 	 * id, used for associating any potential errors with the request which caused the error.
+	 * @param notify associates an entity id to the data owners to notify of its change, in addition to the
+	 * subscribers that can be identified as having access to the entity.
 	 * @return the updated entities and information on failed requests.
 	 * @throws IllegalArgumentException if any of the requests is invalid for a reason which could not be caused by a
 	 * change in the entity which is unknown by the requester.
 	 */
-	fun bulkShareOrUpdateMetadata(requests: BulkShareOrUpdateMetadataParams): Flow<EntityBulkShareResult<T>>
+	fun bulkShareOrUpdateMetadata(
+		requests: BulkShareOrUpdateMetadataParams,
+		notify: Map<String, Set<String>> = emptyMap(),
+	): Flow<EntityBulkShareResult<T>>
 }

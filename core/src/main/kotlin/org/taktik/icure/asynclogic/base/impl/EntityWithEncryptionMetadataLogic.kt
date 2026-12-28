@@ -15,6 +15,7 @@ import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.EntityWithSecureDelegationsLogic
 import org.taktik.icure.asynclogic.impl.GenericLogicImpl
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.datastore.IDatastoreInformation
 import org.taktik.icure.entities.ExchangeDataMap
@@ -43,11 +44,12 @@ import org.taktik.icure.validation.aspect.Fixer
 
 abstract class EntityWithEncryptionMetadataLogic<E, D>(
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	private val sessionLogic: SessionInformationProvider,
 	private val datastoreInstanceProvider: DatastoreInstanceProvider,
 	private val exchangeDataMapLogic: ExchangeDataMapLogic,
 	filters: Filters,
-) : GenericLogicImpl<E, D>(fixer, datastoreInstanceProvider, filters),
+) : GenericLogicImpl<E, D>(fixer, securityAndValidationConfigurationProvider, datastoreInstanceProvider, filters),
 	EntityWithSecureDelegationsLogic<E>
 	where
 		E : HasEncryptionMetadata, E : Versionable<String>,
@@ -73,6 +75,7 @@ abstract class EntityWithEncryptionMetadataLogic<E, D>(
 	override fun modifyEntities(entities: Collection<E>): Flow<E> = flow {
 		val dao = getGenericDAO()
 		val datastoreInfo = datastoreInstanceProvider.getInstanceAndGroup()
+		val configuration = lazyCurrentConfiguration()
 		emitAll(
 			dao
 				.saveBulk(
@@ -80,7 +83,7 @@ abstract class EntityWithEncryptionMetadataLogic<E, D>(
 					entities =
 					helper
 						.filterValidEntityChanges(
-							entities.onEach { checkValidityForModification(it) }.map { fix(it, isCreate = false) },
+							entities.onEach { checkValidityForModification(it) }.map { fix(it, isCreate = false, configuration) },
 							dao.getEntities(datastoreInfo, entities.map { it.id }),
 						).toList(),
 				).filterSuccessfulUpdates(),
@@ -123,9 +126,10 @@ abstract class EntityWithEncryptionMetadataLogic<E, D>(
 	}
 
 	protected fun filterValidEntityChanges(datastoreInformation: IDatastoreInformation, updatedEntities: Collection<E>): Flow<E> = flow {
+		val configuration = lazyCurrentConfiguration()
 		emitAll(
 			helper.filterValidEntityChanges(
-				updatedEntities.map { fix(it, isCreate = false) },
+				updatedEntities.map { fix(it, isCreate = false, configuration) },
 				getGenericDAO().getEntities(datastoreInformation, updatedEntities.map { it.id }),
 			),
 		)

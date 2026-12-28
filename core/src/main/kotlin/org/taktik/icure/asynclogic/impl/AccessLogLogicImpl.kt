@@ -24,6 +24,7 @@ import org.taktik.icure.asynclogic.SessionInformationProvider
 import org.taktik.icure.asynclogic.base.CustomFilteringLogic
 import org.taktik.icure.asynclogic.base.impl.EntityWithEncryptionMetadataLogic
 import org.taktik.icure.asynclogic.impl.filter.Filters
+import org.taktik.icure.config.SecurityAndValidationConfigurationProvider
 import org.taktik.icure.datastore.DatastoreInstanceProvider
 import org.taktik.icure.db.PaginationOffset
 import org.taktik.icure.domain.result.AggregatedAccessLogs
@@ -48,10 +49,12 @@ class AccessLogLogicImpl(
 	private val sessionLogic: SessionInformationProvider,
 	datastoreInstanceProvider: DatastoreInstanceProvider,
 	fixer: Fixer,
+	securityAndValidationConfigurationProvider: SecurityAndValidationConfigurationProvider,
 	filters: Filters,
 	merger: Merger<AccessLog>
 ) : EntityWithEncryptionMetadataLogic<AccessLog, AccessLogDAO>(
 		fixer,
+		securityAndValidationConfigurationProvider,
 		sessionLogic,
 		datastoreInstanceProvider,
 		exchangeDataMapLogic,
@@ -75,11 +78,12 @@ class AccessLogLogicImpl(
 
 	override fun createAccessLogs(accessLogs: List<AccessLog>): Flow<AccessLog> = flow {
 		val datastoreInformation = getInstanceAndGroup()
+		val configuration = securityAndValidationConfigurationProvider.getCurrentConfiguration()
 		emitAll(
 			accessLogDAO.saveBulk(
 				datastoreInformation,
 				accessLogs.onEach {
-					checkValidityForCreation(it)
+					checkValidityForCreation(it, configuration)
 				}.map {
 					val fixedAccessLog = fix(it, isCreate = true)
 					if (fixedAccessLog.date == null) {
