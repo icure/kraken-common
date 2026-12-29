@@ -20,7 +20,7 @@ The shared code of the Kraken, the backend of the [Cardinal SDK](https://github.
 | `mapper` | The conversion between `domain` and `dto` |
 | `dao` | The interfaces for database access, and the CouchDB views |
 | `logic` | The interfaces for the business logic |
-| `service` | The interfaces for the services that the API uses |
+| `service` | The interfaces for the security layer between the API interface and the logic |
 | `core` | The implementations of `dao` and `logic`, and the REST controllers |
 | `jwt` | The creation and reading of authentication tokens |
 | `utils` | Shared helper functions |
