@@ -37,6 +37,7 @@ import org.taktik.icure.entities.security.jwt.JwtResponse
 import org.taktik.icure.exceptions.Invalid2FAException
 import org.taktik.icure.exceptions.Missing2FAException
 import org.taktik.icure.exceptions.PasswordTooShortException
+import org.taktik.icure.exceptions.LoginLockedException
 import org.taktik.icure.exceptions.TooManyRequestsException
 import org.taktik.icure.security.AbstractAuthenticationManager
 import org.taktik.icure.security.SecurityToken
@@ -106,6 +107,9 @@ class LoginController(
 		@Parameter(
 			description = "If the credentials are valid for the provided group id the token created will be already in that group context, without requiring a switch group call after",
 		) @RequestParam(required = false) groupId: String? = null,
+		@Parameter(
+			description = "Only the users of the groups with this application id can log in. Ignored by local installations",
+		) @RequestParam(required = false) applicationId: String? = null,
 	) = mono {
 		try {
 			val username = loginCredentials.username!!
@@ -115,7 +119,7 @@ class LoginController(
 				password = loginCredentials.password!!,
 				session = if (sessionEnabled) session else null,
 				groupId = groupId,
-				applicationId = null,
+				applicationId = applicationId,
 				scopeDataOwner = null,
 				requestedSchemaVersion = null,
 			)
@@ -129,7 +133,7 @@ class LoginController(
 						is Missing2FAException -> HttpStatus.EXPECTATION_FAILED
 						is Invalid2FAException -> HttpStatus.NOT_ACCEPTABLE
 						is BadCredentialsException -> HttpStatus.UNAUTHORIZED
-						is TooManyRequestsException -> HttpStatus.TOO_MANY_REQUESTS
+						is TooManyRequestsException, is LoginLockedException -> HttpStatus.TOO_MANY_REQUESTS
 						else -> HttpStatus.UNAUTHORIZED
 					},
 				).body(AuthenticationResponse(successful = false))
@@ -140,11 +144,9 @@ class LoginController(
 	@PostMapping("/refresh")
 	fun refresh(
 		request: ServerHttpRequest,
-		response: ServerHttpResponse,
-		@RequestParam(required = false) totp: String?,
 	) = mono {
 		val refreshToken = jwtUtils.extractRawRefreshTokenFromRequest(request)
-		val newJwtDetails = authenticationManager.regenerateAuthJwt(refreshToken, totpToken = totp)
+		val newJwtDetails = authenticationManager.regenerateAuthJwt(refreshToken)
 		JwtResponse(
 			successful = true,
 			token = jwtUtils.createAuthJWT(newJwtDetails.first, newJwtDetails.second),

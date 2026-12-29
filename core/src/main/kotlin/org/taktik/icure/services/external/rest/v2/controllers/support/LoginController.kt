@@ -37,6 +37,7 @@ import org.taktik.icure.entities.security.jwt.JwtResponse
 import org.taktik.icure.exceptions.Invalid2FAException
 import org.taktik.icure.exceptions.Missing2FAException
 import org.taktik.icure.exceptions.PasswordTooShortException
+import org.taktik.icure.exceptions.LoginLockedException
 import org.taktik.icure.exceptions.TooManyRequestsException
 import org.taktik.icure.security.AbstractAuthenticationManager
 import org.taktik.icure.security.SecurityToken
@@ -120,6 +121,9 @@ class LoginController(
 				throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
 			}
 		} catch (e: Exception) {
+			// Rethrown so that the error handler answers 429 with its exception detail, which clients use to recognise a
+			// locked login (ADR-12, decision 7)
+			if (e is LoginLockedException) throw e
 			val status =
 				when (e) {
 					is PasswordTooShortException -> HttpStatus.PRECONDITION_FAILED
@@ -137,10 +141,9 @@ class LoginController(
 	@PostMapping("/refresh")
 	fun refresh(
 		@RequestHeader(name = "Refresh-Token") refreshToken: String,
-		@RequestParam(required = false) totp: String?,
 	): Mono<JwtResponse> = mono {
 		val token = refreshToken.replace("Bearer ", "")
-		val newJwtDetails = authenticationManager.regenerateAuthJwt(token, totpToken = totp)
+		val newJwtDetails = authenticationManager.regenerateAuthJwt(token)
 		JwtResponse(
 			successful = true,
 			token = jwtUtils.createAuthJWT(newJwtDetails.first, newJwtDetails.second),

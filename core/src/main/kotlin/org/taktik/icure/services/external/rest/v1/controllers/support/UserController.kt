@@ -120,7 +120,9 @@ class UserController(
 		userMapper.mapOmittingSecrets(user)
 	}
 
-	@Operation(summary = "Get a user by his Email/Login", description = "General information about the user")
+	@Suppress("DEPRECATION")
+	@Deprecated("Takes the first user found with this email in the group, ignoring the ranking of users sharing it (ADR 12)")
+	@Operation(summary = "Get a user by his Email/Login", description = "General information about the user. Deprecated: takes the first user found with this email in the group, ignoring the ranking of users sharing it", deprecated = true)
 	@GetMapping("/byEmail/{email}")
 	fun getUserByEmail(
 		@PathVariable email: String,
@@ -134,7 +136,9 @@ class UserController(
 		userMapper.mapOmittingSecrets(user)
 	}
 
-	@Operation(summary = "Get a user by his Phone Number/Login", description = "General information about the user")
+	@Suppress("DEPRECATION")
+	@Deprecated("Takes the first user found with this phone number in the group, ignoring the ranking of users sharing it (ADR 12)")
+	@Operation(summary = "Get a user by his Phone Number/Login", description = "General information about the user. Deprecated: takes the first user found with this phone number in the group, ignoring the ranking of users sharing it", deprecated = true)
 	@GetMapping("/byPhoneNumber/{phoneNumber}")
 	fun getUserByPhoneNumber(
 		@PathVariable phoneNumber: String,
@@ -221,7 +225,9 @@ class UserController(
 			?: throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Modify a User property failed.")
 	}
 
-	@Operation(summary = "Request a new temporary token for authentication")
+	@Suppress("DEPRECATION")
+	@Deprecated("Accepts any identifier of the user (id, login, email or phone) and takes the first user found with it in the group. Use POST /rest/v2/user/token/byId/{userId}/{key}, which only accepts the id of the user")
+	@Operation(summary = "Request a new temporary token for authentication", description = "Deprecated: accepts any identifier of the user (id, login, email or phone) and takes the first user found with it in the group. Use POST /rest/v2/user/token/byId/{userId}/{key}, which only accepts the id of the user.", deprecated = true)
 	@PostMapping("/token/{userId}/{key}")
 	fun getToken(
 		@PathVariable

@@ -57,6 +57,13 @@ open class UserDAOImpl(
 	allIsSystemView = true
 ), UserDAO {
 
+	/**
+	 * Soft deletion revokes all the tokens of the user (ADR 12, decision 6), whatever the path deleting it. The password
+	 * is kept: undeleting the user brings it back, but never any token (see UserLogicImpl).
+	 */
+	override suspend fun beforeDelete(datastoreInformation: IDatastoreInformation, entity: User): User =
+		super.beforeDelete(datastoreInformation, entity).copy(authenticationTokens = emptyMap())
+
 	@SystemView
 	@View(
 		name = "by_username",
@@ -84,7 +91,7 @@ open class UserDAOImpl(
 	override fun findUsedUsernames(
 		datastoreInformation: IDatastoreInformation,
 		usernames: Collection<String>,
-	): Flow<String> = flow {
+	): Flow<UserDAO.UsedIdentifier> = flow {
 		val client = couchDbDispatcher.getClient(datastoreInformation)
 
 		emitAll(
@@ -93,7 +100,7 @@ open class UserDAOImpl(
 					datastoreInformation = datastoreInformation,
 					viewName = "by_username",
 				).includeDocs(false).keys(usernames)
-			).mapNotNull { it.key },
+			).mapNotNull { row -> row.key?.let { UserDAO.UsedIdentifier(value = it, userId = row.id) } },
 		)
 	}
 
@@ -122,7 +129,7 @@ open class UserDAOImpl(
 	override fun findUsedEmails(
 		datastoreInformation: IDatastoreInformation,
 		emails: Collection<String>,
-	): Flow<String> = flow {
+	): Flow<UserDAO.UsedIdentifier> = flow {
 		val client = couchDbDispatcher.getClient(datastoreInformation)
 
 		emitAll(
@@ -131,7 +138,7 @@ open class UserDAOImpl(
 					datastoreInformation = datastoreInformation,
 					viewName = "by_email",
 				).includeDocs(false).keys(emails)
-			).mapNotNull { it.key },
+			).mapNotNull { row -> row.key?.let { UserDAO.UsedIdentifier(value = it, userId = row.id) } },
 		)
 	}
 
@@ -158,26 +165,6 @@ open class UserDAOImpl(
 						viewName = "by_phone",
 					).includeDocs(true).key(normalizePhone(phone)),
 				).map { it.doc },
-		)
-	}
-
-	override fun findUsedPhones(
-		datastoreInformation: IDatastoreInformation,
-		phones: Collection<String>,
-	): Flow<String> = flow {
-		val client = couchDbDispatcher.getClient(datastoreInformation)
-		emitAll(
-			client
-				.queryViewNoValue<String>(
-					createQuery(
-						datastoreInformation = datastoreInformation,
-						viewName = "by_phone"
-					).includeDocs(false).key(
-						phones.map {
-							normalizePhone(it)
-						},
-					),
-				).mapNotNull { it.key },
 		)
 	}
 

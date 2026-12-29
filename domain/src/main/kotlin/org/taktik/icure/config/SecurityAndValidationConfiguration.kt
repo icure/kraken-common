@@ -31,6 +31,21 @@ interface SecurityAndValidationConfiguration {
 	 * If true, a health element created or modified without a healthElementId gets a new random one.
 	 */
 	val fillMissingHealthElementId: Boolean
+
+	/**
+	 * If true, a user can't get a login equal to the email of another user of the same group, nor an email equal to the
+	 * login of another user of the same group, since the login lookup searches a typed string in both fields.
+	 * Logins and emails are always unique within their own field.
+	 * Mobile phones are never compared.
+	 */
+	val crossFieldIdentifierUniqueness: Boolean
+
+	/**
+	 * If true, users of the group can log in with their mobile phone, and every lookup of a user by identifier also
+	 * searches mobile phones. Otherwise a mobile phone is only a contact field (verification, SMS), never used to find
+	 * a user. Mobile phones are never unique, so users may share one in any case (ADR 12, decision 10).
+	 */
+	val mobilePhoneLogin: Boolean
 }
 
 /**
@@ -44,6 +59,10 @@ open class StandardSecurityAndValidationConfiguration : SecurityAndValidationCon
 	override val fillMissingCalendarItemHcpIdFromAgenda: Boolean = false
 
 	override val fillMissingHealthElementId: Boolean = false
+
+	override val crossFieldIdentifierUniqueness: Boolean = true
+
+	override val mobilePhoneLogin: Boolean = false
 }
 
 /**
@@ -67,6 +86,10 @@ open class LegacySecurityAndValidationConfiguration : SecurityAndValidationConfi
 	override val fillMissingCalendarItemHcpIdFromAgenda: Boolean = true
 
 	override val fillMissingHealthElementId: Boolean = true
+
+	override val crossFieldIdentifierUniqueness: Boolean = true
+
+	override val mobilePhoneLogin: Boolean = true
 }
 
 /**

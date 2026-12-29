@@ -84,15 +84,11 @@ abstract class AbstractSecureUserMapper<UserDto, AuthenticationTokenDto>(
 					"Secret is required when 2FA is enabled"
 				}
 			}
-			val filledApplicationTokens =
-				existingUser.applicationTokens?.let {
-					it + (modifiedUser.applicationTokens ?: emptyMap())
-				} ?: modifiedUser.applicationTokens
 			val filledAuthenticationTokens =
 				existingUser.authenticationTokens + modifiedUser.authenticationTokens - userDto.deletedTokensKeys()
 			modifiedUser.copy(
 				passwordHash = filledPassword,
-				applicationTokens = filledApplicationTokens,
+				applicationTokens = emptyMap(),
 				authenticationTokens = filledAuthenticationTokens,
 			)
 		} else {
